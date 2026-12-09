@@ -23,7 +23,6 @@ from ugv_rover_bridge.protocol import (
     ODOM_JUMP_M,
     ROBOTS,
     ROARM,
-    SERVO_NAMES,
     SO101,
     accel_mps2,
     body_twist,
@@ -36,7 +35,10 @@ from ugv_rover_bridge.protocol import (
     mag_tesla,
     robot_track,
     roarm_commands,
+    so101_alignment,
     so101_commands,
+    so101_degrees_to_steps,
+    so101_feedback_radians,
     wheel_step_m,
     wrap_angle,
     yaw_to_quat,
@@ -91,6 +93,10 @@ class UgvBridge(Node):
         self._base_frame = str(self.get_parameter("base_frame").value)
         self._servo_speed = int(self.get_parameter("servo_speed").value)
         self._servo_acc = int(self.get_parameter("servo_acc").value)
+        self._so101_signs, self._so101_offsets = so101_alignment(
+            self.get_parameter("so101_signs").value,
+            self.get_parameter("so101_offsets_rad").value,
+        )
         self._gimbal_speed = int(self.get_parameter("gimbal_speed").value)
         self._gimbal_acc = int(self.get_parameter("gimbal_acc").value)
         self._release = bool(self.get_parameter("release_servos_on_shutdown").value)
@@ -162,7 +168,7 @@ class UgvBridge(Node):
         ints = (
             ("baud", 115200),
             ("main", 2),
-            ("module", 0),
+            ("module", 2),
             ("feedback_period_ms", 50),
             ("servo_speed", 400),
             ("servo_acc", 20),
@@ -175,7 +181,7 @@ class UgvBridge(Node):
             ("track", 0.0),
             ("wheel_limit_mps", 2.0),
             ("cmd_vel_timeout", 0.5),
-            ("servo_poll_period", 0.0),
+            ("servo_poll_period", 0.2),
             ("accel_lsb_per_g", 8192.0),
             ("gyro_lsb_per_dps", 16.4),
             ("mag_tesla_per_count", 1.5e-7),
@@ -184,6 +190,8 @@ class UgvBridge(Node):
             self.declare_parameter(name, default)
         self.declare_parameter("publish_tf", True)
         self.declare_parameter("release_servos_on_shutdown", False)
+        self.declare_parameter("so101_signs", [1, 1, 1, 1, 1, 1])
+        self.declare_parameter("so101_offsets_rad", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
     def _open_serial(self):
         port = str(self.get_parameter("serial_port").value)
@@ -263,10 +271,21 @@ class UgvBridge(Node):
         kind = int(msg["T"])
         if kind == 1001:
             self._on_base(msg)
-        elif kind == 505 and "id" in msg and "deg" in msg:
-            name = SERVO_NAMES.get(int(msg["id"]))
-            if name is not None:
-                self._joints[name] = math.radians(float(msg["deg"]))
+        elif kind == 505 and "id" in msg and int(msg.get("ok", 1)) == 1:
+            # pos is the encoder step the SO-101 driver reads. deg is the raw
+            # servo angle, which is a different frame for the camera servos.
+            if "pos" in msg:
+                steps = int(msg["pos"])
+            elif "deg" in msg:
+                steps = so101_degrees_to_steps(msg["deg"])
+            else:
+                return
+            feedback = so101_feedback_radians(
+                msg["id"], steps, self._so101_signs, self._so101_offsets
+            )
+            if feedback is not None:
+                name, radians = feedback
+                self._joints[name] = radians
                 self._publish_joints()
 
     def _on_base(self, msg):
@@ -460,16 +479,25 @@ class UgvBridge(Node):
             if clamped:
                 self.get_logger().warning("gimbal goal clamped to pan [-180, 180] and tilt [-30, 90]")
             self._send(gimbal_command(pan, tilt, self._gimbal_speed, self._gimbal_acc))
-        so101 = {name: math.degrees(goals[name]) for name in goals if name in SO101}
-        for line in so101_commands(so101, self._servo_speed, self._servo_acc):
+        so101 = {name: goals[name] for name in goals if name in SO101}
+        lines, clamped = so101_commands(
+            so101, self._servo_speed, self._servo_acc, self._so101_signs, self._so101_offsets
+        )
+        if clamped:
+            self.get_logger().warning(f"SO-101 goal clamped to encoder steps 0..4095: {clamped}")
+        for line in lines:
             self._send(line)
         roarm = {name: goals[name] for name in goals if name in ROARM}
         for line in roarm_commands(roarm, self._servo_speed, self._servo_acc):
             self._send(line)
 
     def _poll_servos(self):
-        if not self._estop:
-            self._send({"T": 505})
+        # IDs 1..6 only. Pan and tilt are IDs 7 and 8 and already ride in T:1001
+        # when module is 2, in the gimbal frame rather than raw servo degrees.
+        if self._estop:
+            return
+        for servo_id in range(1, 7):
+            self._send({"T": 505, "id": servo_id})
 
     def _on_stop(self, _request, response):
         self._send({"T": 1, "L": 0.0, "R": 0.0})

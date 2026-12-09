@@ -64,6 +64,39 @@ bash scripts/ros2.sh topic pub --rate 10 --times 20 /cmd_vel geometry_msgs/msg/T
 bash scripts/ros2.sh service call /ugv_bridge/stop std_srvs/srv/Trigger {}
 ```
 
+Move the pan-tilt and the SO-101 on `/joint_goals`. One message is enough. Positions are radians.
+
+Pan and tilt use 0 as centre. Pan stays inside ±π and tilt inside about −0.52..1.57 (−30°..90°). A goal that names only one of them keeps the other where it last was. This pans about 30° and tilts about 20° up, then returns to centre:
+
+```bash
+bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
+  "{name: ['camera_pan', 'camera_tilt'], position: [0.52, 0.35]}"
+bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
+  "{name: ['camera_pan', 'camera_tilt'], position: [0.0, 0.0]}"
+```
+
+SO-101 positions are URDF joint radians, the same frame as the SO-101 driver. Zero is encoder step 2047, then the sign and offset in the config. Naming `shoulder_pan` and each following joint, in that order, moves them together. Naming one joint moves only that servo. This holds the calibrated pose, then moves the shoulder by 0.4 rad:
+
+```bash
+bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
+  "{name: ['shoulder_pan', 'shoulder_lift', 'elbow_flex', 'wrist_flex', 'wrist_roll', 'gripper'], position: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}"
+bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
+  "{name: ['shoulder_pan'], position: [0.4]}"
+```
+
+One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm:
+
+```bash
+bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
+  "{name: ['camera_pan', 'camera_tilt', 'shoulder_pan'], position: [0.52, 0.35, 0.4]}"
+```
+
+`/joint_states` carries pan and tilt when `module` is 2, and the arm while `servo_poll_period` is above 0. The default config turns both on.
+
+```bash
+bash scripts/ros2.sh topic echo /joint_states
+```
+
 E-stop zeros the wheels and releases torque on every servo, including the arm and the camera:
 
 ```bash
@@ -89,7 +122,7 @@ Bring-up, once, after the port opens:
 
 | Line | Why |
 |---|---|
-| `{"T":900,"main":2,"module":0}` | UGV Rover geometry. Stored on the ESP, so it survives reboot |
+| `{"T":900,"main":2,"module":2}` | UGV Rover geometry, pan-tilt feedback on. Stored on the ESP, so it survives reboot. The SO-101 stays on the same bus |
 | `{"T":131,"cmd":1}` | `T:1001` stream on |
 | `{"T":142,"cmd":50}` | 50 ms between stream lines |
 | `{"T":143,"cmd":0}` | Command echo off |
@@ -107,16 +140,16 @@ Bring-up, once, after the port opens:
 | `/imu` `sensor_msgs/Imu` | ESP to Pi | raw ICM-20948 counts, scaled in the node. Orientation is left unknown |
 | `/imu/mag` `sensor_msgs/MagneticField` | ESP to Pi | `mx`, `my`, `mz` |
 | `/battery` `sensor_msgs/BatteryState` | ESP to Pi | `v` centivolts, so 1197 is 11.97 V |
-| `/joint_states` | ESP to Pi | `pan` and `tilt` when `module` is 2, RoArm joints when `module` is 1 |
-| `/joint_goals` `sensor_msgs/JointState` | Pi to ESP | SO-101 as `T:507` or `T:506`, camera as `T:133`, RoArm as `T:102` or `T:101` |
+| `/joint_states` | ESP to Pi | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2, SO-101 from `T:505`, RoArm joints when `module` is 1 |
+| `/joint_goals` `sensor_msgs/JointState` | Pi to ESP | SO-101 ticks as `T:507` or `T:506`, camera as `T:133`, RoArm as `T:102` or `T:101`. One message may name the camera and the arm |
 
 IMU axes are the raw chip axes in `base_link`. With `module: 1` the firmware replaces `ax`, `ay`, and `az` with the arm position, so the bridge marks linear acceleration unknown.
 
-SO-101 joint positions are radians of the servo angle. The middle of travel is pi radians (180 degrees on the wire), which is what `T:507` calls centre. `camera_pan` and `camera_tilt` are radians of the `T:133` degrees, and 0 is centre. Pan is limited to ±180 degrees and tilt to −30..90 degrees.
+SO-101 joint positions are URDF radians: `sign * (steps - 2047) * 2π / 4096 + offset`, the same conversion as the SO-101 driver. The bridge writes encoder ticks on `T:506` and `T:507`, not raw servo degrees. Signs and offsets live in `so101_signs` and `so101_offsets_rad`. `camera_pan` and `camera_tilt` stay in the pan-tilt frame: radians of the `T:133` degrees, with 0 at centre. Pan is limited to ±180 degrees and tilt to −30..90 degrees. Those two frames are independent, so both can move in one goal.
 
 Joint names: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, `camera_pan`, `camera_tilt`, `roarm_base`, `roarm_shoulder`, `roarm_elbow`, `roarm_hand`.
 
-Servo feedback for the arm is off until you set `servo_poll_period` above 0. That sends `T:505` on that period. Pan and tilt for `module: 2` already ride inside `T:1001`.
+Arm feedback is a `T:505` read of IDs 1..6 every `servo_poll_period`. Pan and tilt for `module: 2` ride inside `T:1001`. A `T:505` reply for the camera servos is ignored, because those degrees are the raw servo angle rather than the pan-tilt angle.
 
 ## Change the config
 

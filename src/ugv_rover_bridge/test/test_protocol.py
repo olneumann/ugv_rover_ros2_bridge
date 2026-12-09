@@ -11,7 +11,11 @@ from ugv_rover_bridge.protocol import (
     limit_twist,
     robot_track,
     roarm_commands,
+    so101_alignment,
     so101_commands,
+    so101_feedback_radians,
+    so101_radians_to_steps,
+    so101_steps_to_radians,
     wheel_step_m,
 )
 
@@ -60,26 +64,55 @@ def test_gravity_count_from_the_sample_packet():
     assert abs(gyro_rad_s(16.4, 16.4) - math.radians(1.0)) < 1e-9
 
 
+def _identity():
+    return so101_alignment([1, 1, 1, 1, 1, 1], [0.0] * 6)
+
+
+def test_so101_zero_is_the_driver_homing_step():
+    signs, offsets = _identity()
+    assert so101_radians_to_steps(0.0, 1, 0.0) == (2047, False)
+    assert abs(so101_steps_to_radians(2047, 1, 0.1) - 0.1) < 1e-12
+    assert abs(so101_steps_to_radians(2047 + 1024, 1, 0.0) - math.pi / 2) < 1e-12
+    forward = so101_steps_to_radians(2047 + 1024, 1, 0.0)
+    mirrored = so101_steps_to_radians(2047 + 1024, -1, 0.0)
+    assert abs(forward + mirrored) < 1e-12
+    for sign in (1, -1):
+        for radians in (-1.9, -0.3, 0.0, 0.7, 1.8):
+            steps, limited = so101_radians_to_steps(radians, sign, 0.0)
+            assert limited is False
+            back = so101_steps_to_radians(steps, sign, 0.0)
+            assert abs(back - radians) < 2.0 * math.pi / 4096.0
+    name, angle = so101_feedback_radians(1, 2047, signs, offsets)
+    assert name == "shoulder_pan"
+    assert angle == 0.0
+    assert so101_feedback_radians(8, 2047, signs, offsets) is None
+
+
 def test_so101_prefix_is_one_command_and_a_gap_is_not():
-    full = so101_commands(
+    signs, offsets = _identity()
+    full, clamped = so101_commands(
         {
-            "shoulder_pan": 180,
-            "shoulder_lift": 180,
-            "elbow_flex": 180,
-            "wrist_flex": 180,
-            "wrist_roll": 180,
-            "gripper": 90,
+            "shoulder_pan": 0.0,
+            "shoulder_lift": 0.0,
+            "elbow_flex": 0.0,
+            "wrist_flex": 0.0,
+            "wrist_roll": 0.0,
+            "gripper": 0.0,
         },
         400,
         20,
+        signs,
+        offsets,
     )
-    assert full == [
-        {"T": 507, "deg": [180, 180, 180, 180, 180, 90], "spd": 400, "acc": 20}
-    ]
-    gripper = so101_commands({"gripper": 90}, 400, 20)
-    assert gripper == [{"T": 506, "id": 6, "deg": 90, "spd": 400, "acc": 20}]
-    gapped = so101_commands({"shoulder_pan": 180, "elbow_flex": 90}, 400, 20)
+    assert clamped == []
+    assert full == [{"T": 507, "pos": [2047, 2047, 2047, 2047, 2047, 2047], "spd": 400, "acc": 20}]
+    gripper, _clamped = so101_commands({"gripper": 0.0}, 400, 20, signs, offsets)
+    assert gripper == [{"T": 506, "id": 6, "pos": 2047, "spd": 400, "acc": 20}]
+    gapped, _clamped = so101_commands(
+        {"shoulder_pan": 0.0, "elbow_flex": 0.0}, 400, 20, signs, offsets
+    )
     assert [line["T"] for line in gapped] == [506, 506]
+    assert [line["pos"] for line in gapped] == [2047, 2047]
 
 
 def test_roarm_all_four_is_t102():

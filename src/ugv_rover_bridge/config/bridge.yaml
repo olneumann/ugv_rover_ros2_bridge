@@ -7,8 +7,11 @@ ugv_bridge:
     # Chassis written with T:900. 1 RaspRover, 2 UGV Rover, 3 UGV Beast.
     # The ESP stores this in the boot mission, so it survives a reboot.
     main: 2
-    # 0 none, 1 RoArm-M2, 2 pan-tilt. Module 1 overwrites ax/ay/az with the arm pose.
-    module: 0
+    # 0 none, 1 RoArm-M2, 2 pan-tilt.
+    # Pan-tilt is servo IDs 7 and 8. The SO-101 is IDs 1-6 on the same bus.
+    # module 2 adds pan and tilt to T:1001 and does not turn the arm off.
+    # module 1 overwrites ax/ay/az with the RoArm pose.
+    module: 2
     # Metres. 0 uses the track that belongs to main.
     track: 0.0
     # Firmware rejects a twist that asks either wheel for more than this, in m/s.
@@ -23,13 +26,20 @@ ugv_bridge:
     odom_frame: odom
     base_frame: base_link
 
-    # Seconds between T:505 servo reads. 0 disables the poll.
+    # Seconds between T:505 reads of SO-101 IDs 1..6. 0 disables the poll.
     # Pan and tilt already arrive inside T:1001 when module is 2.
-    servo_poll_period: 0.0
+    servo_poll_period: 0.2
     servo_speed: 400
     servo_acc: 20
     gimbal_speed: 120
     gimbal_acc: 32
+
+    # SO-101 URDF alignment, in order shoulder_pan, shoulder_lift, elbow_flex,
+    # wrist_flex, wrist_roll, gripper.
+    # q = sign * (steps - 2047) * 2π / 4096 + offset.
+    # +1 and 0 match the driver before a per-arm calibration is copied in.
+    so101_signs: [1, 1, 1, 1, 1, 1]
+    so101_offsets_rad: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
     # false sends T:1 on shutdown and leaves servo torque alone.
     # true sends T:0, which also drops torque on every servo.

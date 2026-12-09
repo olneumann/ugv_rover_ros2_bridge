@@ -16,6 +16,7 @@ ROBOTS = {
 STANDARD_GRAVITY = 9.80665
 ODOM_JUMP_M = 0.5
 
+# Joint order matches the SO-101 driver and URDF, then the gripper.
 SO101 = {
     "shoulder_pan": 1,
     "shoulder_lift": 2,
@@ -24,6 +25,10 @@ SO101 = {
     "wrist_roll": 5,
     "gripper": 6,
 }
+# STS3215 counts per turn, and the LeRobot homing step the driver calls zero
+# before the per-joint sign and offset. q = sign * (steps - 2047) * 2π / 4096 + offset.
+STS_RESOLUTION = 4096
+HOMING_STEPS = 2047.0
 ROARM = {
     "roarm_base": 1,
     "roarm_shoulder": 2,
@@ -35,10 +40,57 @@ CAMERA = {
     "camera_pan": 8,
 }
 # Servo bus IDs. RoArm logical joints are 1..4 on T:101, but the servos are IDs 11..15.
-# T:505 feedback for the SO-101 uses IDs 1..6, so those names must win here.
+# T:505 for the arm is IDs 1..6. IDs 7 and 8 are the camera, but their T:505
+# degrees are the raw servo frame, not the pan-tilt frame used by T:133.
 SERVO_NAMES = {sid: name for name, sid in {**SO101, **CAMERA}.items()}
+SO101_BY_ID = {sid: name for name, sid in SO101.items()}
 
 KNOWN_JOINTS = set(SO101) | set(ROARM) | set(CAMERA)
+
+
+def so101_alignment(signs, offsets):
+    """Six signs of -1 or 1 and six offsets, in SO-101 joint order."""
+    signs = tuple(int(value) for value in signs)
+    offsets = tuple(float(value) for value in offsets)
+    if len(signs) != 6 or len(offsets) != 6 or any(sign not in (-1, 1) for sign in signs):
+        raise ValueError(
+            "so101 alignment needs six signs of -1 or 1 and six offsets in radians"
+        )
+    return signs, offsets
+
+
+def _round_half_away(value):
+    """Match the SO-101 driver's f64::round: halves go away from zero."""
+    if value >= 0.0:
+        return int(math.floor(value + 0.5))
+    return int(math.ceil(value - 0.5))
+
+
+def so101_steps_to_radians(steps, sign, offset):
+    return sign * (float(steps) - HOMING_STEPS) * math.tau / STS_RESOLUTION + offset
+
+
+def so101_degrees_to_steps(degrees):
+    """Invert the firmware's ``deg = pos * 360 / 4096`` when a reply has no ``pos``."""
+    return _round_half_away(float(degrees) * STS_RESOLUTION / 360.0)
+
+
+def so101_radians_to_steps(radians, sign, offset):
+    """Encoder goal for a URDF joint angle. Clamped to the servo's 0..4095."""
+    raw = _round_half_away(
+        sign * (float(radians) - float(offset)) * STS_RESOLUTION / math.tau + HOMING_STEPS
+    )
+    steps = min(4095, max(0, raw))
+    return steps, steps != raw
+
+
+def so101_feedback_radians(servo_id, steps, signs, offsets):
+    """URDF radians for one SO-101 servo. Camera IDs are left to the pan-tilt stream."""
+    name = SO101_BY_ID.get(int(servo_id))
+    if name is None:
+        return None
+    index = int(servo_id) - 1
+    return name, so101_steps_to_radians(int(steps), signs[index], offsets[index])
 
 
 def robot_track(main, track_override):
@@ -114,17 +166,33 @@ def clamp_gimbal(pan_deg, tilt_deg):
     return pan, tilt, (pan != pan_deg or tilt != tilt_deg)
 
 
-def so101_commands(name_to_deg, speed, acc):
-    """One T:507 when the goals are a prefix of IDs 1..n, otherwise T:506 each."""
-    present = {SO101[name]: deg for name, deg in name_to_deg.items() if name in SO101}
+def so101_commands(name_to_rad, speed, acc, signs, offsets):
+    """One T:507 when the goals are a prefix of IDs 1..n, otherwise T:506 each.
+
+    Goals are URDF radians. The wire field is encoder ticks, the same goal the
+    SO-101 driver writes. Returns the lines and the joint names that had to be
+    clamped into 0..4095.
+    """
+    present = {}
+    clamped = []
+    for name, radians in name_to_rad.items():
+        if name not in SO101:
+            continue
+        index = SO101[name] - 1
+        steps, limited = so101_radians_to_steps(radians, signs[index], offsets[index])
+        present[SO101[name]] = steps
+        if limited:
+            clamped.append(name)
     if not present:
-        return []
+        return [], clamped
     ids = sorted(present)
     if ids == list(range(1, ids[-1] + 1)):
-        return [{"T": 507, "deg": [present[i] for i in ids], "spd": int(speed), "acc": int(acc)}]
-    return [
-        {"T": 506, "id": i, "deg": present[i], "spd": int(speed), "acc": int(acc)} for i in ids
-    ]
+        lines = [{"T": 507, "pos": [present[i] for i in ids], "spd": int(speed), "acc": int(acc)}]
+    else:
+        lines = [
+            {"T": 506, "id": i, "pos": present[i], "spd": int(speed), "acc": int(acc)} for i in ids
+        ]
+    return lines, clamped
 
 
 def roarm_commands(name_to_rad, speed, acc):
