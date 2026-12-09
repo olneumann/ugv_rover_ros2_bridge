@@ -1,0 +1,109 @@
+# Connection and topics
+
+One Raspberry Pi owns the ESP32 driver board. A Docker container on that Pi is the only ROS 2 node. Other computers on the LAN see the same topics when they run ROS 2 Jazzy with the same `ROS_DOMAIN_ID`.
+
+## Link
+
+The ESP32 is wired to the Pi GPIO UART. The container uses the host network, so DDS is the Pi's own network, and the serial device is mapped in as `/dev/ugv`.
+
+| | |
+|---|---|
+| Pi 5 device | `/dev/ttyAMA0` |
+| Other Pi models | `/dev/serial0` |
+| USB serial | `/dev/ttyUSB0`, passed in as `UGV_SERIAL_PORT` |
+| Inside the container | `/dev/ugv` |
+| Framing | 115200 8N1, one JSON object, ended by `\n` |
+| ROS 2 | Jazzy, `network_mode: host`, `ROS_DOMAIN_ID` default 0 |
+| Discovery | `ROS_LOCALHOST_ONLY` default 0, so the graph is visible on the LAN |
+
+One process can own the UART. The bridge and the Waveshare `ugv_rpi/app.py` cannot both open it. Bring-up sends `{"T":300,"mode":0,"mac":"00:00:00:00:00:00"}`, so ESP-NOW broadcast does not drive the wheels. The UART is the drive input.
+
+```mermaid
+flowchart LR
+  pc[Other computer<br/>ROS 2 Jazzy]
+  subgraph pi [Raspberry Pi]
+    bridge[ugv_rover_bridge container]
+  end
+  esp[ESP32 firmware]
+
+  pc <-->|DDS, ROS_DOMAIN_ID| bridge
+  bridge <-->|UART /dev/ugv<br/>JSON line 115200| esp
+```
+
+After the port opens, the node writes these lines once. `T:900` is stored in the ESP boot mission.
+
+```mermaid
+sequenceDiagram
+  participant Bridge
+  participant ESP
+  Bridge->>ESP: T:900 main and module
+  Bridge->>ESP: T:131 stream on
+  Bridge->>ESP: T:142 period 50 ms
+  Bridge->>ESP: T:143 echo off
+  Bridge->>ESP: T:300 ESP-NOW drive off
+  Bridge->>ESP: T:1 wheels stopped
+  loop about every 50 ms
+    ESP->>Bridge: T:1001 telemetry
+  end
+```
+
+## Topics on one robot
+
+Names below are the defaults in `src/ugv_rover_bridge/config/bridge.yaml`. Each name is a parameter, so a second robot can use a prefix. See [Fleet](fleet.md).
+
+The bridge also publishes TF `odom` to `base_link` from the same pose as `/odom`.
+
+```mermaid
+flowchart TB
+  subgraph host [ROS 2 graph]
+    cmd["/cmd_vel Twist"]
+    goals["/joint_goals JointState"]
+    odom["/odom Odometry"]
+    imu["/imu Imu"]
+    mag["/imu/mag MagneticField"]
+    bat["/battery BatteryState"]
+    joints["/joint_states JointState"]
+  end
+  bridge[ugv_bridge]
+  esp[ESP32]
+
+  cmd --> bridge
+  goals --> bridge
+  bridge --> odom
+  bridge --> imu
+  bridge --> mag
+  bridge --> bat
+  bridge --> joints
+  bridge -->|T:13 T:133 T:506 T:507| esp
+  esp -->|T:1001 T:505| bridge
+```
+
+| Topic | Type | Direction | On the wire |
+|---|---|---|---|
+| `/cmd_vel` | `geometry_msgs/Twist` | into the bridge | `T:13`. `linear.x` is forward m/s, `angular.z` is yaw rad/s, positive counterclockwise from above |
+| `/odom` | `nav_msgs/Odometry` | out | `odl`, `odr`, `L`, `R` in `T:1001`. Wheel travel is integrated on the Pi |
+| `/imu` | `sensor_msgs/Imu` | out | raw ICM-20948 counts in `T:1001`, scaled in the node. Orientation is left unknown |
+| `/imu/mag` | `sensor_msgs/MagneticField` | out | `mx`, `my`, `mz` |
+| `/battery` | `sensor_msgs/BatteryState` | out | `v` centivolts, so 1197 is 11.97 V |
+| `/joint_states` | `sensor_msgs/JointState` | out | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2. SO-101 joints from `T:505` |
+| `/joint_goals` | `sensor_msgs/JointState` | into the bridge | camera as `T:133`, SO-101 as `T:507` or `T:506`. One message may name both |
+
+`/cmd_vel` has to keep arriving faster than `cmd_vel_timeout` (0.5 s). A quiet publisher lets the bridge roll until that timeout, then it sends `T:1` zeros. `T:13` does not refresh the firmware watchdog, so the bridge also repeats the last twist about every 0.2 s while the command is fresh.
+
+A twist that would push either wheel past `wheel_limit_mps` (2 m/s) is scaled down. The curvature stays.
+
+SO-101 positions are URDF radians, `sign * (steps - 2047) * 2π / 4096 + offset`. Pan and tilt are radians of the `T:133` degrees, and 0 is centre. Pan stays inside ±180 degrees. Tilt stays inside −30..90 degrees.
+
+Joint names: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`, `wrist_roll`, `gripper`, `camera_pan`, `camera_tilt`.
+
+## Services
+
+The node name is `ugv_bridge`. On a single robot the services are global.
+
+| Service | Type | Effect |
+|---|---|---|
+| `/ugv_bridge/stop` | `std_srvs/Trigger` | `T:1` zeros. Wheels stop, servo torque stays |
+| `/ugv_bridge/estop` | `std_srvs/Trigger` | `T:0`. Wheels zero and torque drops on every servo, including the arm and the camera |
+| `/ugv_bridge/clear_estop` | `std_srvs/Trigger` | `/cmd_vel` is accepted again. Servo torque stays off until the ESP receives a torque command |
+
+A normal container stop writes `T:1` zeros. `release_servos_on_shutdown: true` writes `T:0` instead.
