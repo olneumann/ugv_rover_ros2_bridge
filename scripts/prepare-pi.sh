@@ -36,6 +36,39 @@ if pgrep -f 'ugv_rpi/app.py' >/dev/null 2>&1; then
   echo "Stopped the running Waveshare app.py."
 fi
 
+# A ros2() function in ~/.bashrc runs the CLI inside the bridge container,
+# so an interactive shell can use `ros2 topic list` directly.
+repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+bashrc="${HOME}/.bashrc"
+begin="# >>> ugv_rover_ros2 ros2 cli >>>"
+end="# <<< ugv_rover_ros2 ros2 cli <<<"
+tmp="$(mktemp)"
+if [[ -f "${bashrc}" ]]; then
+  awk -v begin="${begin}" -v end="${end}" '
+    $0 == begin { skip = 1; next }
+    $0 == end { skip = 0; next }
+    !skip { print }
+  ' "${bashrc}" > "${tmp}"
+else
+  : > "${tmp}"
+fi
+cat >> "${tmp}" <<EOF
+${begin}
+# ros2 CLI inside the ugv_rover_bridge container. The container must be running.
+ros2() {
+  local tty_flag=()
+  if [[ ! -t 0 ]]; then
+    tty_flag=(-T)
+  fi
+  docker compose -f '${repo_root}/docker-compose.yml' exec "\${tty_flag[@]}" bridge \\
+    bash -lc 'source /opt/ros/jazzy/setup.bash && source /ws/install/setup.bash && exec ros2 "\$@"' \\
+    ros2 "\$@"
+}
+${end}
+EOF
+mv "${tmp}" "${bashrc}"
+echo "Added a ros2 command to ${bashrc}. Open a new shell, then: ros2 topic list"
+
 echo
 echo "Log out and back in so the docker group applies, then reboot so the UART change applies."
 echo "After that: bash scripts/up.sh"

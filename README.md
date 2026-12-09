@@ -14,7 +14,7 @@ cd ugv_rover_ros2
 bash scripts/prepare-pi.sh
 ```
 
-That script installs Docker if it is missing, puts your user in the `docker` group, turns the serial login shell off, turns the UART hardware on, and removes the Waveshare `ugv_rpi/app.py` line from your crontab. `app.py` opens the same UART and is started again at boot, so the bridge cannot share the port with it.
+That script installs Docker if it is missing, puts your user in the `docker` group, turns the serial login shell off, turns the UART hardware on, and removes the Waveshare `ugv_rpi/app.py` line from your crontab. `app.py` opens the same UART and is started again at boot, so the bridge cannot share the port with it. It also adds a `ros2` function to `~/.bashrc` that runs the ROS 2 CLI inside the bridge container. After a new shell, `ros2 topic list` is the same as `bash scripts/ros2.sh topic list`. The container has to be up.
 
 Log out and back in, then reboot:
 
@@ -48,7 +48,7 @@ bash scripts/logs.sh
 
 ## Talk to the robot
 
-These commands run the ROS 2 tools inside the container. Publish `cmd_vel` faster than `cmd_vel_timeout` (0.5 s in the config). A publisher that sends one message and goes quiet lets the bridge roll for that timeout, then it sends a closed-loop stop.
+These commands run the ROS 2 tools inside the container. After `prepare-pi.sh` and a new shell, `ros2` is the same CLI, so `ros2 topic list` works on its own. Publish `cmd_vel` faster than `cmd_vel_timeout` (0.5 s in the config). A publisher that sends one message and goes quiet lets the bridge roll for that timeout, then it sends a closed-loop stop.
 
 ```bash
 bash scripts/ros2.sh topic list
@@ -128,6 +128,8 @@ Bring-up, once, after the port opens:
 | `{"T":143,"cmd":0}` | Command echo off |
 | `{"T":300,"mode":0,"mac":"00:00:00:00:00:00"}` | ESP-NOW broadcast does not drive this base |
 | `{"T":1,"L":0,"R":0}` | Closed-loop stop, and it arms the firmware watchdog |
+
+The bridge also sends the Pi's IPv4 as `{"T":32,"ip":"192.168.1.42","iface":"wlan0"}`. The OLED then alternates every 5 seconds between the ESP Wi-Fi address and that Pi address. The line repeats every 30 seconds, and again when the address changes, so an ESP reboot picks it up. An empty `ip` clears the Pi page. The address is the default-route interface, otherwise `wlan0`, `eth0`, or `end0`.
 
 `main` in `src/ugv_rover_bridge/config/bridge.yaml` must match the chassis: `1` RaspRover (track 0.125 m), `2` UGV Rover (0.172 m), `3` UGV Beast (0.141 m). The same track is used to integrate `odl` and `odr`.
 

@@ -33,6 +33,8 @@ from ugv_rover_bridge.protocol import (
     integrate,
     limit_twist,
     mag_tesla,
+    oled_host_command,
+    read_host_ipv4,
     robot_track,
     roarm_commands,
     so101_alignment,
@@ -126,6 +128,10 @@ class UgvBridge(Node):
         self._thread = threading.Thread(target=self._read_loop, name="ugv_uart", daemon=True)
         self._thread.start()
         self._bringup(period_ms)
+        self._host_shown = None
+        self._host_sent = 0.0
+        self._refresh_oled_host()
+        self.create_timer(5.0, self._refresh_oled_host)
 
         self.create_subscription(
             Twist, self.get_parameter("cmd_vel_topic").value, self._on_cmd_vel, STATE_QOS
@@ -213,6 +219,25 @@ class UgvBridge(Node):
             self._send(line)
         self._wheels_held = True
         self.get_logger().info("bring-up sent: chassis, stream, echo off, ESP-NOW drive off, wheels stopped")
+
+    def _refresh_oled_host(self):
+        """Tell the ESP this Pi's IPv4 so the OLED can alternate it with the ESP address."""
+        try:
+            ip, iface = read_host_ipv4()
+        except OSError:
+            ip, iface = "", ""
+        shown = (ip, iface)
+        now = time.monotonic()
+        if shown == self._host_shown and now - self._host_sent < 30.0:
+            return
+        self._send(oled_host_command(ip, iface))
+        self._host_sent = now
+        if shown != self._host_shown:
+            if ip:
+                self.get_logger().info(f"OLED Pi address {iface} {ip}")
+            else:
+                self.get_logger().info("OLED Pi address cleared")
+            self._host_shown = shown
 
     def _send(self, obj):
         payload = (json.dumps(obj, separators=(",", ":")) + "\n").encode("ascii")

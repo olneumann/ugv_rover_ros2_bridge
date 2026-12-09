@@ -227,6 +227,87 @@ def gimbal_command(pan_deg, tilt_deg, speed, acc):
     }
 
 
+_VIRTUAL_PREFIXES = ("docker", "br-", "veth", "virbr")
+_PREFERRED_IFACES = ("wlan0", "eth0", "end0")
+
+
+def _real_iface(name):
+    return bool(name) and name != "lo" and not name.startswith(_VIRTUAL_PREFIXES)
+
+
+def choose_host_ipv4(addresses, default_iface=""):
+    """One IPv4 and its interface name for the OLED.
+
+    ``addresses`` maps an interface name to an IPv4 string. The default-route
+    interface wins when it is a real NIC. Otherwise wlan0, then eth0, then
+    end0, then any remaining non-virtual interface.
+    """
+    usable = {
+        name: ip for name, ip in addresses.items() if _real_iface(name) and ip
+    }
+    if default_iface in usable:
+        return usable[default_iface], default_iface
+    for name in _PREFERRED_IFACES:
+        if name in usable:
+            return usable[name], name
+    if not usable:
+        return "", ""
+    name = sorted(usable)[0]
+    return usable[name], name
+
+
+def oled_host_command(ip, iface):
+    """``T:32``. An empty ip clears the Pi page on the OLED."""
+    return {"T": 32, "ip": ip or "", "iface": (iface or "")[:16]}
+
+
+def read_host_ipv4():
+    """IPv4 of this machine. The container uses the host network, so this is the Pi."""
+    import fcntl
+    import socket
+    import struct
+
+    addresses = {}
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for _index, name in socket.if_nameindex():
+            try:
+                packed = fcntl.ioctl(
+                    sock.fileno(),
+                    0x8915,  # SIOCGIFADDR
+                    struct.pack("256s", name[:15].encode("ascii", "replace")),
+                )
+            except OSError:
+                continue
+            addresses[name] = socket.inet_ntoa(packed[20:24])
+    finally:
+        sock.close()
+    return choose_host_ipv4(addresses, _default_route_iface())
+
+
+def _default_route_iface():
+    best_name = ""
+    best_metric = None
+    try:
+        handle = open("/proc/net/route", encoding="ascii", errors="replace")
+    except OSError:
+        return ""
+    with handle:
+        next(handle, None)
+        for line in handle:
+            fields = line.split()
+            if len(fields) < 7 or fields[1] != "00000000":
+                continue
+            try:
+                metric = int(fields[6])
+            except ValueError:
+                metric = 0
+            if best_metric is None or metric < best_metric:
+                best_metric = metric
+                best_name = fields[0]
+    return best_name
+
+
 def bringup_lines(main, module, feedback_period_ms):
     """Lines sent once after the port opens. Each is its own UART write."""
     period = int(feedback_period_ms)

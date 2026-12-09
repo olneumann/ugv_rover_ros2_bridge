@@ -5,7 +5,9 @@ from ugv_rover_bridge.protocol import (
     accel_mps2,
     body_twist,
     bringup_lines,
+    choose_host_ipv4,
     clamp_gimbal,
+    oled_host_command,
     gyro_rad_s,
     integrate,
     limit_twist,
@@ -130,6 +132,28 @@ def test_bus_id_1_is_the_so101_shoulder():
     assert SERVO_NAMES[7] == "camera_tilt"
     assert SERVO_NAMES[8] == "camera_pan"
     assert 11 not in SERVO_NAMES
+
+
+def test_oled_host_prefers_the_default_route():
+    addresses = {
+        "lo": "127.0.0.1",
+        "docker0": "172.17.0.1",
+        "eth0": "10.0.0.5",
+        "wlan0": "192.168.1.42",
+    }
+    assert choose_host_ipv4(addresses, "wlan0") == ("192.168.1.42", "wlan0")
+    assert choose_host_ipv4(addresses, "docker0") == ("192.168.1.42", "wlan0")
+    assert choose_host_ipv4({"eth0": "10.0.0.5", "lo": "127.0.0.1"}, "") == ("10.0.0.5", "eth0")
+    assert choose_host_ipv4({"end0": "10.1.1.8"}, "") == ("10.1.1.8", "end0")
+    assert choose_host_ipv4({"lo": "127.0.0.1", "docker0": "172.17.0.1"}, "lo") == ("", "")
+    assert choose_host_ipv4({"tailscale0": "100.64.0.2"}, "tailscale0") == ("100.64.0.2", "tailscale0")
+    assert oled_host_command("192.168.1.42", "wlan0") == {
+        "T": 32,
+        "ip": "192.168.1.42",
+        "iface": "wlan0",
+    }
+    assert oled_host_command("", "wlan0")["ip"] == ""
+    assert len(oled_host_command("10.0.0.1", "a" * 40)["iface"]) == 16
 
 
 def test_gimbal_clamp_and_bringup():
