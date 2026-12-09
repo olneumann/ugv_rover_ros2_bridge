@@ -104,6 +104,6 @@ The node name is `ugv_bridge`. On a single robot the services are global.
 |---|---|---|
 | `/ugv_bridge/stop` | `std_srvs/Trigger` | `T:1` zeros. Wheels stop, servo torque stays |
 | `/ugv_bridge/estop` | `std_srvs/Trigger` | `T:0`. Wheels zero and torque drops on every servo, including the arm and the camera |
-| `/ugv_bridge/clear_estop` | `std_srvs/Trigger` | `/cmd_vel` is accepted again. Servo torque stays off until the ESP receives a torque command |
+| `/ugv_bridge/clear_estop` | `std_srvs/Trigger` | `/cmd_vel` is accepted again. The next SO-101 `/joint_goals` sends `T:508` cmd 1 so that arm holds again. Camera torque stays off |
 
 A normal container stop writes `T:1` zeros. `release_servos_on_shutdown: true` writes `T:0` instead.

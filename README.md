@@ -1,6 +1,6 @@
-# UGV Rover ROS 2 bridge
+# ugv_rover_ros2_bridge
 
-This folder runs on the Raspberry Pi that has the ESP32 driver board on its GPIO UART. One Docker container opens that port and is the ROS 2 node for the `ugv_rover_ros_platformio` firmware. The firmware speaks one JSON object per line at 115200 8N1.
+This folder runs on the Raspberry Pi that has the ESP32 driver board on its GPIO UART. One Docker container opens that port and is the ROS 2 node for the `ugv_rover_esp_firmware`. The firmware speaks one JSON object per line at 115200 8N1.
 
 The container publishes odometry, IMU, magnetometer, and battery from the `T:1001` stream, and it turns `/cmd_vel` into `{"T":13,"X":...,"Z":...}`.
 
@@ -9,8 +9,8 @@ The container publishes odometry, IMU, magnetometer, and battery from the `T:100
 SSH to the Pi, clone this repo, and run the setup script as the normal login user:
 
 ```bash
-git clone https://rmc-github.robotic.dlr.de/neum-oi/ugv_rover_ros2.git
-cd ugv_rover_ros2
+git clone https://rmc-github.robotic.dlr.de/neum-oi/ugv_rover_ros2_bridge.git
+cd ugv_rover_ros2_bridge
 bash scripts/prepare-pi.sh
 ```
 
@@ -32,7 +32,7 @@ bash scripts/up.sh
 ## On the Pi, every time you want the bridge
 
 ```bash
-cd ~/ugv_rover_ros2
+cd ~/ugv_rover_ros2_bridge
 bash scripts/up.sh
 ```
 
@@ -47,6 +47,8 @@ bash scripts/logs.sh
 ```
 
 ## Talk to the robot
+
+Keyboard driving and a SO-101 teacher arm are the `ugv_rover_open_loop_control` node. It publishes this `/cmd_vel` and `/joint_goals`, and the bridge copies them onto the rover.
 
 These commands run the ROS 2 tools inside the container. After `prepare-pi.sh` and a new shell, `ros2` is the same CLI, so `ros2 topic list` works on its own. Publish `cmd_vel` faster than `cmd_vel_timeout` (0.5 s in the config). A publisher that sends one message and goes quiet lets the bridge roll for that timeout, then it sends a closed-loop stop.
 
@@ -84,7 +86,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
   "{name: ['shoulder_pan'], position: [0.4]}"
 ```
 
-One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm:
+One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. The first SO-101 goal also sends `{"T":508,"cmd":1}`, because a position command does not turn torque on by itself.
 
 ```bash
 bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
@@ -104,7 +106,7 @@ bash scripts/ros2.sh service call /ugv_bridge/estop std_srvs/srv/Trigger {}
 bash scripts/ros2.sh service call /ugv_bridge/clear_estop std_srvs/srv/Trigger {}
 ```
 
-`clear_estop` allows `/cmd_vel` again. Servo torque stays off until the ESP receives a torque command.
+`clear_estop` allows `/cmd_vel` again. The next `/joint_goals` that names an SO-101 joint sends `{"T":508,"cmd":1}` so that arm holds again. Camera torque stays off until a torque command for those servos.
 
 Another computer on the same LAN sees these topics when it uses ROS 2 Jazzy and the same `ROS_DOMAIN_ID` (default 0). Set a different id before `up.sh` with `export ROS_DOMAIN_ID=7`.
 

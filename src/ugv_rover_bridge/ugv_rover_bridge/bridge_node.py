@@ -80,6 +80,7 @@ class UgvBridge(Node):
         self._joints = {}
         self._pan_deg = 0.0
         self._tilt_deg = 0.0
+        self._so101_torque = False
 
         main = int(self.get_parameter("main").value)
         module = int(self.get_parameter("module").value)
@@ -510,6 +511,12 @@ class UgvBridge(Node):
         )
         if clamped:
             self.get_logger().warning(f"SO-101 goal clamped to encoder steps 0..4095: {clamped}")
+        if lines and not self._so101_torque:
+            # SRAM torque enable comes up at 0, and T:507 does not turn it on.
+            # T:0 (e-stop) drops it again. IDs 1..6 only, so the camera stays as it was.
+            self._send({"T": 508, "cmd": 1})
+            self._so101_torque = True
+            self.get_logger().info("SO-101 torque on")
         for line in lines:
             self._send(line)
         roarm = {name: goals[name] for name in goals if name in ROARM}
@@ -535,6 +542,7 @@ class UgvBridge(Node):
     def _on_estop(self, _request, response):
         self._estop = True
         self._wheels_held = True
+        self._so101_torque = False
         self._last_cmd = None
         self._send({"T": 0})
         response.success = True
@@ -546,7 +554,7 @@ class UgvBridge(Node):
         self._send({"T": 1, "L": 0.0, "R": 0.0})
         self._wheels_held = True
         response.success = True
-        response.message = "e-stop cleared; call a torque command on the ESP to hold the servos again"
+        response.message = "e-stop cleared; the next SO-101 joint goal turns arm torque back on"
         return response
 
     def shutdown_link(self):

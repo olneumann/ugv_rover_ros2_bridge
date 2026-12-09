@@ -27,7 +27,7 @@ else
 fi
 
 if crontab -l >/dev/null 2>&1 && crontab -l | grep -q 'ugv_rpi/app.py'; then
-  { crontab -l | grep -v 'ugv_rpi/app.py'; echo "# ugv_rover_ros2 owns the ESP UART"; } | crontab -
+  { crontab -l | grep -v 'ugv_rpi/app.py'; echo "# ugv_rover_ros2_bridge owns the ESP UART"; } | crontab -
   echo "Removed ugv_rpi/app.py from crontab so it does not take the UART after reboot."
 fi
 
@@ -40,13 +40,15 @@ fi
 # so an interactive shell can use `ros2 topic list` directly.
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 bashrc="${HOME}/.bashrc"
-begin="# >>> ugv_rover_ros2 ros2 cli >>>"
-end="# <<< ugv_rover_ros2 ros2 cli <<<"
+begin="# >>> ugv_rover_ros2_bridge ros2 cli >>>"
+end="# <<< ugv_rover_ros2_bridge ros2 cli <<<"
+old_begin="# >>> ugv_rover_ros2 ros2 cli >>>"
+old_end="# <<< ugv_rover_ros2 ros2 cli <<<"
 tmp="$(mktemp)"
 if [[ -f "${bashrc}" ]]; then
-  awk -v begin="${begin}" -v end="${end}" '
-    $0 == begin { skip = 1; next }
-    $0 == end { skip = 0; next }
+  awk -v begin="${begin}" -v end="${end}" -v old_begin="${old_begin}" -v old_end="${old_end}" '
+    $0 == begin || $0 == old_begin { skip = 1; next }
+    $0 == end || $0 == old_end { skip = 0; next }
     !skip { print }
   ' "${bashrc}" > "${tmp}"
 else
