@@ -1,0 +1,25 @@
+name: ugv_rover
+
+services:
+  bridge:
+    build: .
+    image: ugv_rover_bridge:jazzy
+    container_name: ugv_rover_bridge
+    network_mode: host
+    init: true
+    devices:
+      - ${UGV_SERIAL_PORT:-/dev/ttyAMA0}:/dev/ugv
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      UGV_SERIAL_PORT: /dev/ugv
+      UGV_BRIDGE_CONFIG: /config/bridge.yaml
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./src/ugv_rover_bridge/config/bridge.yaml:/config/bridge.yaml:ro
+    restart: unless-stopped
+    stop_grace_period: 5s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"

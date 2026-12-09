@@ -1,0 +1,51 @@
+ugv_bridge:
+  ros__parameters:
+    # Inside the container, scripts/up.sh maps the Pi UART onto /dev/ugv.
+    serial_port: /dev/ttyAMA0
+    baud: 115200
+
+    # Chassis written with T:900. 1 RaspRover, 2 UGV Rover, 3 UGV Beast.
+    # The ESP stores this in the boot mission, so it survives a reboot.
+    main: 2
+    # 0 none, 1 RoArm-M2, 2 pan-tilt. Module 1 overwrites ax/ay/az with the arm pose.
+    module: 0
+    # Metres. 0 uses the track that belongs to main.
+    track: 0.0
+    # Firmware rejects a twist that asks either wheel for more than this, in m/s.
+    wheel_limit_mps: 2.0
+
+    # Seconds without cmd_vel before the bridge sends T:1 zeros.
+    # T:13 does not refresh the ESP watchdog, and the last twist stays latched.
+    cmd_vel_timeout: 0.5
+    feedback_period_ms: 50
+
+    publish_tf: true
+    odom_frame: odom
+    base_frame: base_link
+
+    # Seconds between T:505 servo reads. 0 disables the poll.
+    # Pan and tilt already arrive inside T:1001 when module is 2.
+    servo_poll_period: 0.0
+    servo_speed: 400
+    servo_acc: 20
+    gimbal_speed: 120
+    gimbal_acc: 32
+
+    # false sends T:1 on shutdown and leaves servo torque alone.
+    # true sends T:0, which also drops torque on every servo.
+    release_servos_on_shutdown: false
+
+    # ICM-20948 DMP raw counts. At rest az is about 8300, which is 1 g at 8192 LSB/g.
+    # Gyro full scale on this DMP setup is ±2000 deg/s, 16.4 LSB per deg/s.
+    # Magnetometer is the AK09916 scale, 0.15 µT per count, expressed in tesla.
+    accel_lsb_per_g: 8192.0
+    gyro_lsb_per_dps: 16.4
+    mag_tesla_per_count: 1.5e-7
+
+    cmd_vel_topic: /cmd_vel
+    odom_topic: /odom
+    imu_topic: /imu
+    mag_topic: /imu/mag
+    battery_topic: /battery
+    joint_states_topic: /joint_states
+    joint_goals_topic: /joint_goals

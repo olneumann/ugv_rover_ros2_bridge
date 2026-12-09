@@ -1,0 +1,174 @@
+"""JSON command and telemetry math for the UGV Rover ESP32 firmware.
+
+The wire format is one JSON object per line at 115200 8N1. Distances on the
+wire for wheel travel are centimetres. Twist uses metres and radians.
+"""
+
+import math
+
+# main id -> (name, track metres). Wheel diameter is applied on the ESP.
+ROBOTS = {
+    1: ("RaspRover", 0.125),
+    2: ("UGV Rover", 0.172),
+    3: ("UGV Beast", 0.141),
+}
+
+STANDARD_GRAVITY = 9.80665
+ODOM_JUMP_M = 0.5
+
+SO101 = {
+    "shoulder_pan": 1,
+    "shoulder_lift": 2,
+    "elbow_flex": 3,
+    "wrist_flex": 4,
+    "wrist_roll": 5,
+    "gripper": 6,
+}
+ROARM = {
+    "roarm_base": 1,
+    "roarm_shoulder": 2,
+    "roarm_elbow": 3,
+    "roarm_hand": 4,
+}
+CAMERA = {
+    "camera_tilt": 7,
+    "camera_pan": 8,
+}
+# Servo bus IDs. RoArm logical joints are 1..4 on T:101, but the servos are IDs 11..15.
+# T:505 feedback for the SO-101 uses IDs 1..6, so those names must win here.
+SERVO_NAMES = {sid: name for name, sid in {**SO101, **CAMERA}.items()}
+
+KNOWN_JOINTS = set(SO101) | set(ROARM) | set(CAMERA)
+
+
+def robot_track(main, track_override):
+    if main not in ROBOTS:
+        raise ValueError(f"main must be 1, 2, or 3, got {main}")
+    if track_override and track_override > 0.0:
+        return float(track_override)
+    return ROBOTS[main][1]
+
+
+def limit_twist(linear_x, angular_z, track, limit):
+    """Scale a body twist so neither wheel exceeds ``limit`` metres per second.
+
+    The firmware drops the whole command when a wheel would leave ±limit, and
+    the previous setpoints stay. Scaling keeps the curvature and still moves.
+    """
+    left = linear_x - angular_z * track / 2.0
+    right = linear_x + angular_z * track / 2.0
+    peak = max(abs(left), abs(right))
+    if peak > limit > 0.0:
+        scale = limit / peak
+        return linear_x * scale, angular_z * scale, True
+    return linear_x, angular_z, False
+
+
+def integrate(x, y, yaw, dl, dr, track):
+    """Integrate one differential-drive step. ``dl`` and ``dr`` are metres."""
+    ds = (dl + dr) / 2.0
+    dth = (dr - dl) / track
+    mid = yaw + dth / 2.0
+    x += ds * math.cos(mid)
+    y += ds * math.sin(mid)
+    yaw += dth
+    return x, y, yaw
+
+
+def wheel_step_m(odl_cm, odr_cm, prev_odl_cm, prev_odr_cm):
+    dl = (odl_cm - prev_odl_cm) / 100.0
+    dr = (odr_cm - prev_odr_cm) / 100.0
+    return dl, dr
+
+
+def body_twist(left_mps, right_mps, track):
+    linear_x = (left_mps + right_mps) / 2.0
+    angular_z = (right_mps - left_mps) / track
+    return linear_x, angular_z
+
+
+def wrap_angle(yaw):
+    return math.atan2(math.sin(yaw), math.cos(yaw))
+
+
+def accel_mps2(counts, lsb_per_g):
+    return (counts / lsb_per_g) * STANDARD_GRAVITY
+
+
+def gyro_rad_s(counts, lsb_per_dps):
+    return (counts / lsb_per_dps) * math.pi / 180.0
+
+
+def mag_tesla(counts, tesla_per_count):
+    return counts * tesla_per_count
+
+
+def yaw_to_quat(yaw):
+    half = yaw * 0.5
+    return 0.0, 0.0, math.sin(half), math.cos(half)
+
+
+def clamp_gimbal(pan_deg, tilt_deg):
+    pan = min(180.0, max(-180.0, pan_deg))
+    tilt = min(90.0, max(-30.0, tilt_deg))
+    return pan, tilt, (pan != pan_deg or tilt != tilt_deg)
+
+
+def so101_commands(name_to_deg, speed, acc):
+    """One T:507 when the goals are a prefix of IDs 1..n, otherwise T:506 each."""
+    present = {SO101[name]: deg for name, deg in name_to_deg.items() if name in SO101}
+    if not present:
+        return []
+    ids = sorted(present)
+    if ids == list(range(1, ids[-1] + 1)):
+        return [{"T": 507, "deg": [present[i] for i in ids], "spd": int(speed), "acc": int(acc)}]
+    return [
+        {"T": 506, "id": i, "deg": present[i], "spd": int(speed), "acc": int(acc)} for i in ids
+    ]
+
+
+def roarm_commands(name_to_rad, speed, acc):
+    present = {ROARM[name]: rad for name, rad in name_to_rad.items() if name in ROARM}
+    if not present:
+        return []
+    if set(present) == {1, 2, 3, 4}:
+        return [
+            {
+                "T": 102,
+                "base": present[1],
+                "shoulder": present[2],
+                "elbow": present[3],
+                "hand": present[4],
+                "spd": int(speed),
+                "acc": int(acc),
+            }
+        ]
+    return [
+        {"T": 101, "joint": i, "rad": present[i], "spd": int(speed), "acc": int(acc)}
+        for i in sorted(present)
+    ]
+
+
+def gimbal_command(pan_deg, tilt_deg, speed, acc):
+    return {
+        "T": 133,
+        "X": pan_deg,
+        "Y": tilt_deg,
+        "SPD": int(speed),
+        "ACC": int(acc),
+    }
+
+
+def bringup_lines(main, module, feedback_period_ms):
+    """Lines sent once after the port opens. Each is its own UART write."""
+    period = int(feedback_period_ms)
+    if period < 20:
+        period = 20
+    return [
+        {"T": 900, "main": int(main), "module": int(module)},
+        {"T": 131, "cmd": 1},
+        {"T": 142, "cmd": period},
+        {"T": 143, "cmd": 0},
+        {"T": 300, "mode": 0, "mac": "00:00:00:00:00:00"},
+        {"T": 1, "L": 0.0, "R": 0.0},
+    ]
