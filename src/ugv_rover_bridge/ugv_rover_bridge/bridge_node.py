@@ -31,6 +31,7 @@ from ugv_rover_bridge.protocol import (
     camera_torque_command,
     clamp_gimbal,
     gimbal_command,
+    gimbal_steady_off,
     gyro_rad_s,
     led_command,
     integrate,
@@ -521,6 +522,8 @@ class UgvBridge(Node):
                     self._send(line)
                 self._gimbal_torque = True
                 self.get_logger().info("pan-tilt torque on")
+            # Steady mode recentres pan on every firmware poll. Drop it before the pose.
+            self._send(gimbal_steady_off())
             self._send(gimbal_command(pan, tilt, self._gimbal_speed, self._gimbal_acc))
         so101 = {name: goals[name] for name in goals if name in SO101}
         lines, clamped = so101_commands(

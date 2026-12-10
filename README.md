@@ -110,7 +110,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
   "{name: ['shoulder_pan'], position: [0.4]}"
 ```
 
-One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. A position command does not turn torque on. The first SO-101 goal sends `{"T":508,"cmd":1}` for IDs 1..6. The first camera goal sends `{"T":508,"id":7,"cmd":1}` and `{"T":508,"id":8,"cmd":1}`.
+One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. A position command does not turn torque on. The first SO-101 goal sends `{"T":508,"cmd":1}` for IDs 1..6. The first camera goal sends `{"T":508,"id":7,"cmd":1}` and `{"T":508,"id":8,"cmd":1}`. Every camera goal also sends `{"T":137,"s":0,"y":0}` so steady mode stops rewriting pan to 0.
 
 ```bash
 bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \

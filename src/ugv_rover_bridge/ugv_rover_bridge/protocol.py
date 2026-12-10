@@ -227,6 +227,17 @@ def gimbal_command(pan_deg, tilt_deg, speed, acc):
     }
 
 
+def gimbal_steady_off():
+    """``T:137`` with steady mode off.
+
+    While steady mode is on, the pan-tilt poll writes pan 0 and a tilt near 0
+    on every loop. A ``T:133`` pose then only twitches before that poll
+    recentres the head. This line stops that poll. ``T:133`` on a newer
+    firmware also clears the flag.
+    """
+    return {"T": 137, "s": 0, "y": 0}
+
+
 def camera_torque_command():
     """``T:508`` for tilt ID 7 and pan ID 8.
 

@@ -8,6 +8,7 @@ from ugv_rover_bridge.protocol import (
     choose_host_ipv4,
     camera_torque_command,
     clamp_gimbal,
+    gimbal_steady_off,
     led_command,
     oled_host_command,
     gyro_rad_s,
@@ -170,6 +171,7 @@ def test_camera_torque_is_the_pan_and_tilt_servos():
         {"T": 508, "id": 7, "cmd": 1},
         {"T": 508, "id": 8, "cmd": 1},
     ]
+    assert gimbal_steady_off() == {"T": 137, "s": 0, "y": 0}
 
 
 def test_gimbal_clamp_and_bringup():
