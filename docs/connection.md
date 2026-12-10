@@ -1,17 +1,19 @@
 # Connection and topics
 
-One Raspberry Pi owns the ESP32 driver board. A Docker container on that Pi is the only ROS 2 node. Other computers on the LAN see the same topics when they run ROS 2 Jazzy with the same `ROS_DOMAIN_ID`.
+One Raspberry Pi owns the ESP32 driver board and the camera. Two Docker containers on that Pi share the host network. The bridge owns the UART. The camera container owns the V4L2 device and publishes JPEG. Other computers on the LAN see the same topics when they run ROS 2 Jazzy with the same `ROS_DOMAIN_ID`.
 
 ## Link
 
-The ESP32 is wired to the Pi GPIO UART. The container uses the host network, so DDS is the Pi's own network, and the serial device is mapped in as `/dev/ugv`.
+The ESP32 is wired to the Pi GPIO UART. Both containers use the host network, so DDS is the Pi's own network. The serial device is mapped into the bridge as `/dev/ugv`. The camera device is mapped into the camera container as `/dev/video0`.
 
 | | |
 |---|---|
 | Pi 5 device | `/dev/ttyAMA0` |
 | Other Pi models | `/dev/serial0` |
 | USB serial | `/dev/ttyUSB0`, passed in as `UGV_SERIAL_PORT` |
-| Inside the container | `/dev/ugv` |
+| Inside the bridge container | `/dev/ugv` |
+| Camera on the Pi | `/dev/video0`, or `UGV_CAMERA_DEVICE` |
+| Inside the camera container | `/dev/video0` |
 | Framing | 115200 8N1, one JSON object, ended by `\n` |
 | ROS 2 | Jazzy, `network_mode: host`, `ROS_DOMAIN_ID` default 0 |
 | Discovery | `ROS_LOCALHOST_ONLY` default 0, so the graph is visible on the LAN |
@@ -22,11 +24,15 @@ One process can own the UART. The bridge and the Waveshare `ugv_rpi/app.py` cann
 flowchart LR
   pc[Other computer<br/>ROS 2 Jazzy]
   subgraph pi [Raspberry Pi]
-    bridge[ugv_rover_bridge container]
+    bridge[ugv_rover_bridge]
+    camera[ugv_rover_camera]
   end
   esp[ESP32 firmware]
+  lens[V4L2 camera]
 
   pc <-->|DDS, ROS_DOMAIN_ID| bridge
+  pc <--|/camera/image_raw/compressed| camera
+  camera --> lens
   bridge <-->|UART /dev/ugv<br/>JSON line 115200| esp
 ```
 
@@ -49,7 +55,7 @@ sequenceDiagram
 
 ## Topics on one robot
 
-Names below are the defaults in `src/ugv_rover_bridge/config/bridge.yaml`. Each name is a parameter, so a second robot can use a prefix. See [Fleet](fleet.md).
+Names below are the defaults in `src/ugv_rover_bridge/config/bridge.yaml`. The image topic is the default in `src/ugv_rover_camera/config/camera.yaml`. Each name is a parameter, so a second robot can use a prefix. See [Fleet](fleet.md).
 
 The bridge also publishes TF `odom` to `base_link` from the same pose as `/odom`.
 
@@ -63,9 +69,12 @@ flowchart TB
     mag["/imu/mag MagneticField"]
     bat["/battery BatteryState"]
     joints["/joint_states JointState"]
+    image["/camera/image_raw/compressed"]
   end
   bridge[ugv_bridge]
+  camnode[ugv_camera]
   esp[ESP32]
+  lens[V4L2 camera]
 
   cmd --> bridge
   goals --> bridge
@@ -76,6 +85,8 @@ flowchart TB
   bridge --> joints
   bridge -->|T:13 T:132 T:133 T:506 T:507| esp
   esp -->|T:1001 T:505| bridge
+  lens --> camnode
+  camnode --> image
 ```
 
 | Topic | Type | Direction | On the wire |
@@ -88,6 +99,9 @@ flowchart TB
 | `/joint_states` | `sensor_msgs/JointState` | out | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2. SO-101 joints from `T:505` |
 | `/joint_goals` | `sensor_msgs/JointState` | into the bridge | camera as `T:133`, SO-101 as `T:507` or `T:506`. One message may name both |
 | `/lights` | `std_msgs/UInt8` | into the bridge | `T:132`. PWM 0..255, written to IO4 and IO5 |
+| `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | out of the camera container | JPEG from the Pi V4L2 device. `frame_id` is `camera_optical_frame`. Pan and tilt stay on `/joint_states` |
+
+The camera topic is reliable, keep-last 1. Default size is 640×480 at 10 Hz, JPEG quality 70, from `src/ugv_rover_camera/config/camera.yaml`. `scripts/up.sh` starts that container when the capture device exists. `UGV_CAMERA_ENABLE=false` leaves it stopped. The raw `sensor_msgs/Image` is unpublished.
 
 `/cmd_vel` has to keep arriving faster than `cmd_vel_timeout` (0.5 s). A quiet publisher lets the bridge roll until that timeout, then it sends `T:1` zeros. `T:13` does not refresh the firmware watchdog, so the bridge also repeats the last twist about every 0.2 s while the command is fresh.
 

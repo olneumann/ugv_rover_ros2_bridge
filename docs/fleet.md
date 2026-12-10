@@ -80,11 +80,12 @@ One copy of the map is shared. Everything that commands or reports a single chas
 | `/rover_a/odom` | `nav_msgs/Odometry` | rover A bridge | fleet localizer for A |
 | `/rover_a/imu` | `sensor_msgs/Imu` | rover A bridge | fleet localizer for A |
 | `/rover_a/cmd_vel` | `geometry_msgs/Twist` | fleet planner | rover A bridge |
+| `/rover_a/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | rover A camera container | whoever is viewing rover A |
 | `/rover_a/goal` | `geometry_msgs/PoseStamped` | operator or mission, `frame_id` `map` | fleet planner |
 
-`rover_b` and `rover_c` repeat the last four rows with their own prefix. Battery, magnetometer, joint states, and joint goals stay on that robot too (`/rover_a/battery`, `/rover_a/joint_goals`, and so on). They are not inputs to the map.
+`rover_b` and `rover_c` repeat the last four rows with their own prefix. Battery, magnetometer, joint states, joint goals, and the camera image stay on that robot too (`/rover_a/battery`, `/rover_a/joint_goals`, `/rover_a/camera/image_raw/compressed`, and so on). The image is JPEG from that Pi's camera container. It is not an input to the map.
 
-`/mapper/scan` and `/map` are the only topics the lidar adds. The three rovers never publish a scan.
+`/mapper/scan` and `/map` are the only topics the lidar adds. The three rovers publish no scan. Each rover that has a camera publishes its own compressed image. The mapper's image is `/mapper/camera/image_raw/compressed`.
 
 Set each bridge like this, with the matching frames. Rover B and rover C swap the prefix.
 
@@ -98,6 +99,13 @@ mag_topic: /rover_a/imu/mag
 battery_topic: /rover_a/battery
 joint_states_topic: /rover_a/joint_states
 joint_goals_topic: /rover_a/joint_goals
+```
+
+The camera container reads `src/ugv_rover_camera/config/camera.yaml`. Give that file the same prefix:
+
+```yaml
+image_topic: /rover_a/camera/image_raw/compressed
+frame_id: rover_a/camera_optical_frame
 ```
 
 ## Building the map

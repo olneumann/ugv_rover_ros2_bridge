@@ -1,8 +1,10 @@
 # ugv_rover_ros2_bridge
 
-This folder runs on the Raspberry Pi that has the ESP32 driver board on its GPIO UART. One Docker container opens that port and is the ROS 2 node for the `ugv_rover_esp_firmware`. The firmware speaks one JSON object per line at 115200 8N1.
+This folder runs on the Raspberry Pi that has the ESP32 driver board on its GPIO UART. Two Docker containers share the host network and one `ROS_DOMAIN_ID`.
 
-The container publishes odometry, IMU, magnetometer, and battery from the `T:1001` stream, and it turns `/cmd_vel` into `{"T":13,"X":...,"Z":...}`.
+The bridge container opens that port and is the ROS 2 node for the `ugv_rover_esp_firmware`. The firmware speaks one JSON object per line at 115200 8N1. The container publishes odometry, IMU, magnetometer, battery, and joint state from that stream, and it turns `/cmd_vel` into `{"T":13,"X":...,"Z":...}`.
+
+The camera container opens the Pi V4L2 device and publishes JPEG frames on `/camera/image_raw/compressed`. The UART stays with the bridge. `scripts/up.sh` starts the camera container when `/dev/video0` exists, or when `UGV_CAMERA_DEVICE` names another capture node.
 
 ## On the Pi, once
 
@@ -14,7 +16,7 @@ cd ugv_rover_ros2_bridge
 bash scripts/prepare-pi.sh
 ```
 
-That script installs Docker if it is missing, puts your user in the `docker` group, turns the serial login shell off, turns the UART hardware on, and removes the Waveshare `ugv_rpi/app.py` line from your crontab. `app.py` opens the same UART and is started again at boot, so the bridge cannot share the port with it. It enables `ugv-rover-bridge.service`, so the next reboot starts the bridge and leaves it waiting for the host. It also adds a `ros2` function to `~/.bashrc` that runs the ROS 2 CLI inside the bridge container. After a new shell, `ros2 topic list` is the same as `bash scripts/ros2.sh topic list`. The container has to be up.
+That script installs Docker if it is missing, puts your user in the `docker` group, turns the serial login shell off, turns the UART hardware on, and removes the Waveshare `ugv_rpi/app.py` line from your crontab. `app.py` opens the same UART and is started again at boot, so the bridge cannot share the port with it. It enables `ugv-rover-bridge.service`, so the next reboot starts the bridge and the camera container and leaves the bridge waiting for the host. It also adds a `ros2` function to `~/.bashrc` that runs the ROS 2 CLI inside the bridge container. After a new shell, `ros2 topic list` is the same as `bash scripts/ros2.sh topic list`. The container has to be up.
 
 Log out and back in, then reboot:
 
@@ -43,7 +45,7 @@ bash scripts/up.sh
 
 ## On the Pi after a reboot
 
-`prepare-pi.sh` enables `ugv-rover-bridge.service`. A reboot runs `scripts/up.sh`, waits until the access-point client has an address, and starts the bridge. The node then waits for `/cmd_vel` and `/joint_goals`. `join-ap.sh` already saves that Wi-Fi connection, so it comes back on its own. When the connection comes up later, NetworkManager restarts the bridge so DDS uses the new address.
+`prepare-pi.sh` enables `ugv-rover-bridge.service`. A reboot runs `scripts/up.sh`, waits until the access-point client has an address, and starts the bridge. When a V4L2 camera is present it starts the camera container too. The bridge node then waits for `/cmd_vel` and `/joint_goals`. `join-ap.sh` already saves that Wi-Fi connection, so it comes back on its own. When the connection comes up later, NetworkManager restarts the bridge so DDS uses the new address.
 
 On a machine that already ran `prepare-pi.sh` before this service existed:
 
@@ -51,7 +53,7 @@ On a machine that already ran `prepare-pi.sh` before this service existed:
 bash scripts/install-boot.sh
 ```
 
-The first start downloads the ROS 2 Jazzy image and builds `ugv_rover_bridge`. That needs a network connection and several minutes. Later boots reuse the image.
+The first start downloads the ROS 2 Jazzy image and builds `ugv_rover_bridge`. With a camera device it also builds `ugv_rover_camera`. That needs a network connection and several minutes. Later boots reuse the images.
 
 To rebuild, or to start the bridge without rebooting:
 
@@ -60,7 +62,7 @@ cd ~/ugv_rover_ros2_bridge
 bash scripts/up.sh
 ```
 
-`up.sh` stops a running `ugv_rpi/app.py`, maps the UART into the container as `/dev/ugv`, and starts the bridge in the background. Docker restarts the container if the process exits. `bash scripts/down.sh` stops it until the next reboot. `sudo systemctl disable --now ugv-rover-bridge` leaves it stopped across reboots.
+`up.sh` stops a running `ugv_rpi/app.py`, maps the UART into the bridge container as `/dev/ugv`, and starts the bridge in the background. A camera device is mapped into the camera container as `/dev/video0`. Docker restarts a container if its process exits. `bash scripts/down.sh` stops both until the next reboot. `sudo systemctl disable --now ugv-rover-bridge` leaves them stopped across reboots.
 
 Watch the log until it prints `ESP stream up` and a battery voltage:
 
@@ -121,6 +123,19 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
 bash scripts/ros2.sh topic echo /joint_states
 ```
 
+The camera container publishes JPEG on `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`). The default is 640×480, quality 70, 10 Hz, `frame_id` `camera_optical_frame`. The raw image stays unpublished so the access point carries the JPEG. `bash scripts/ros2.sh topic hz /camera/image_raw/compressed` shows the rate. The camera log prints `publishing ... jpeg` once a frame is encoded. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
+
+```bash
+UGV_CAMERA_DEVICE=/dev/video0 bash scripts/up.sh
+UGV_CAMERA_ENABLE=false bash scripts/up.sh
+```
+
+`UGV_CAMERA_ENABLE=false` starts the bridge with no image topic. With the camera container already running, a change to `src/ugv_rover_camera/config/camera.yaml` applies on restart:
+
+```bash
+docker compose --profile camera restart camera
+```
+
 Headlights take one PWM for both channels. 0 is off and 255 is full. The bridge sends `{"T":132,"IO4":255,"IO5":255}`.
 
 ```bash
@@ -177,6 +192,8 @@ The bridge also sends the Pi's IPv4 as `{"T":32,"ip":"192.168.1.42","iface":"wla
 | `/joint_goals` `sensor_msgs/JointState` | Pi to ESP | SO-101 ticks as `T:507` or `T:506`, camera as `T:133`, RoArm as `T:102` or `T:101`. One message may name the camera and the arm |
 | `/lights` `std_msgs/UInt8` | Pi to ESP | `T:132`. `data` is PWM 0..255 on IO4 and IO5 together |
 
+Pan and tilt angles stay in `/joint_states`. The picture is `/camera/image_raw/compressed` from the camera container: JPEG off the Pi V4L2 device, `frame_id` `camera_optical_frame`. That node publishes no transform. A URDF that uses `camera_pan` and `camera_tilt` from `/joint_states` can attach the optical frame to the gimbal.
+
 IMU axes are the raw chip axes in `base_link`. With `module: 1` the firmware replaces `ax`, `ay`, and `az` with the arm position, so the bridge marks linear acceleration unknown.
 
 SO-101 joint positions are URDF radians: `sign * (steps - 2047) * 2π / 4096 + offset`, the same conversion as the SO-101 driver. The bridge writes encoder ticks on `T:506` and `T:507`, not raw servo degrees. Signs and offsets live in `so101_signs` and `so101_offsets_rad`. `camera_pan` and `camera_tilt` stay in the pan-tilt frame: radians of the `T:133` degrees, with 0 at centre. Pan is limited to ±180 degrees and tilt to −30..90 degrees. Those two frames are independent, so both can move in one goal.
@@ -187,13 +204,14 @@ Arm feedback is a `T:505` read of IDs 1..6 every `servo_poll_period`. Pan and ti
 
 ## Change the config
 
-Edit `src/ugv_rover_bridge/config/bridge.yaml`. The running container reads that file directly.
+Edit `src/ugv_rover_bridge/config/bridge.yaml`. The running bridge reads that file directly. The camera reads `src/ugv_rover_camera/config/camera.yaml` the same way.
 
 ```bash
 docker compose restart bridge
+docker compose --profile camera restart camera
 ```
 
-A change to the Python package or the Dockerfile needs a rebuild:
+A change to a Python package or a Dockerfile needs a rebuild:
 
 ```bash
 bash scripts/up.sh

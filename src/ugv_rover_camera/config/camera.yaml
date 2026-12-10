@@ -1,0 +1,14 @@
+ugv_camera:
+  ros__parameters:
+    # Host path is chosen by scripts/up.sh and mapped onto this device.
+    device: /dev/video0
+    # Optical frame: z out of the lens, x right, y down. This node does not publish TF.
+    # Pan and tilt of that frame stay on /joint_states from the bridge.
+    frame_id: camera_optical_frame
+    image_topic: /camera/image_raw/compressed
+    width: 640
+    height: 480
+    # JPEG quality 1..100. 70 at 640x480 and 10 Hz stays small enough for the access point.
+    jpeg_quality: 70
+    # Clamped to 1..30. The raw image is not published.
+    fps: 10.0

@@ -14,4 +14,4 @@ if [[ -z "${INVOCATION_ID:-}" ]]; then
   fi
 fi
 
-docker compose down
+docker compose --profile camera down

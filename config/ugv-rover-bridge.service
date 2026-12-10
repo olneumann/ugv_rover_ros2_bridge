@@ -1,5 +1,5 @@
 [Unit]
-Description=UGV rover ROS 2 bridge
+Description=UGV rover ROS 2 bridge and camera
 After=docker.service NetworkManager.service
 Requires=docker.service
 StartLimitIntervalSec=300

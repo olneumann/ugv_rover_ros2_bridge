@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build and start the ROS 2 bridge container. The ESP UART is mapped to /dev/ugv.
+# When a V4L2 camera is present, the camera container starts on the same graph.
 # UGV_BOOT=1 (ugv-rover-bridge.service) waits for Docker, the access-point
-# address, and the UART, then starts the image that is already built.
+# address, and the UART, then starts the images that are already built.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -91,6 +92,36 @@ fi
 
 export UGV_SERIAL_PORT
 
+pick_camera() {
+  local port="${UGV_CAMERA_DEVICE:-}"
+  if [[ -z "${port}" ]]; then
+    if [[ -e /dev/video0 ]]; then
+      port=/dev/video0
+    else
+      return 1
+    fi
+  fi
+  if [[ -L "${port}" ]]; then
+    port="$(readlink -f "${port}")"
+  fi
+  if [[ ! -e "${port}" ]]; then
+    return 1
+  fi
+  UGV_CAMERA_DEVICE="${port}"
+}
+
+camera_profile=()
+if [[ "${UGV_CAMERA_ENABLE:-true}" == "false" || "${UGV_CAMERA_ENABLE:-true}" == "0" ]]; then
+  echo "Camera container off (UGV_CAMERA_ENABLE)."
+elif pick_camera; then
+  export UGV_CAMERA_DEVICE
+  camera_profile=(--profile camera)
+  echo "Camera: ${UGV_CAMERA_DEVICE} -> /dev/video0 in the camera container"
+else
+  echo "No V4L2 camera found. The image topic stays off until a device is present."
+  echo "Set UGV_CAMERA_DEVICE to the capture node, for example /dev/video0."
+fi
+
 if [[ -z "${ROS_DOMAIN_ID:-}" && -f config/rover-ap.env ]]; then
   ROS_DOMAIN_ID="$(awk -F= '/^ROS_DOMAIN_ID=/{gsub(/["'\'' ]/, "", $2); print $2; exit}' config/rover-ap.env)"
 fi
@@ -115,11 +146,25 @@ if pgrep -f 'ugv_rpi/app.py' >/dev/null 2>&1; then
 fi
 
 echo "ESP UART: ${UGV_SERIAL_PORT} -> /dev/ugv in the container"
+bridge_args=(up -d)
 if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_bridge:jazzy >/dev/null 2>&1; then
-  echo "Boot: starting the existing image. The node waits for /cmd_vel and /joint_goals."
-  docker compose up -d --no-build --force-recreate
+  bridge_args+=(--no-build --force-recreate)
+  echo "Boot: starting the existing bridge image. The node waits for /cmd_vel and /joint_goals."
 else
-  docker compose up -d --build
+  bridge_args+=(--build)
+fi
+docker compose "${bridge_args[@]}" bridge
+
+if [[ ${#camera_profile[@]} -gt 0 ]]; then
+  camera_args=(--profile camera up -d)
+  if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_camera:jazzy >/dev/null 2>&1; then
+    camera_args+=(--no-build --force-recreate)
+  else
+    camera_args+=(--build)
+  fi
+  if ! docker compose "${camera_args[@]}" camera; then
+    echo "Camera container failed to start. The bridge is still up."
+  fi
 fi
 echo "Bridge is starting. Logs: bash scripts/logs.sh"
 echo "Topics: bash scripts/ros2.sh topic list"

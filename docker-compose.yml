@@ -24,3 +24,29 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  camera:
+    profiles: ["camera"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.camera
+    image: ugv_rover_camera:jazzy
+    container_name: ugv_rover_camera
+    network_mode: host
+    init: true
+    devices:
+      - ${UGV_CAMERA_DEVICE:-/dev/video0}:/dev/video0
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      ROS_AUTOMATIC_DISCOVERY_RANGE: ${ROS_AUTOMATIC_DISCOVERY_RANGE:-SUBNET}
+      ROS_STATIC_PEERS: ${ROS_STATIC_PEERS:-}
+      UGV_CAMERA_CONFIG: /config/camera.yaml
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./src/ugv_rover_camera/config/camera.yaml:/config/camera.yaml:ro
+    restart: unless-stopped
+    stop_grace_period: 5s
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
