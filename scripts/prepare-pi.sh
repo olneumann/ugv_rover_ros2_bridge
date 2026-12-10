@@ -71,6 +71,8 @@ EOF
 mv "${tmp}" "${bashrc}"
 echo "Added a ros2 command to ${bashrc}. Open a new shell, then: ros2 topic list"
 
+bash "${repo_root}/scripts/install-boot.sh"
+
 echo
 echo "Log out and back in so the docker group applies, then reboot so the UART change applies."
-echo "After that: bash scripts/up.sh"
+echo "That reboot starts the bridge. It waits for /cmd_vel and /joint_goals from the host."

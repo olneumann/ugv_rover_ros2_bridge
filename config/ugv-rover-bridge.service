@@ -1,0 +1,20 @@
+[Unit]
+Description=UGV rover ROS 2 bridge
+After=docker.service NetworkManager.service
+Requires=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=@REPO@
+Environment=UGV_BOOT=1
+ExecStart=@REPO@/scripts/up.sh
+ExecStop=@REPO@/scripts/down.sh
+TimeoutStartSec=1800
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -14,7 +14,7 @@ cd ugv_rover_ros2_bridge
 bash scripts/prepare-pi.sh
 ```
 
-That script installs Docker if it is missing, puts your user in the `docker` group, turns the serial login shell off, turns the UART hardware on, and removes the Waveshare `ugv_rpi/app.py` line from your crontab. `app.py` opens the same UART and is started again at boot, so the bridge cannot share the port with it. It also adds a `ros2` function to `~/.bashrc` that runs the ROS 2 CLI inside the bridge container. After a new shell, `ros2 topic list` is the same as `bash scripts/ros2.sh topic list`. The container has to be up.
+That script installs Docker if it is missing, puts your user in the `docker` group, turns the serial login shell off, turns the UART hardware on, and removes the Waveshare `ugv_rpi/app.py` line from your crontab. `app.py` opens the same UART and is started again at boot, so the bridge cannot share the port with it. It enables `ugv-rover-bridge.service`, so the next reboot starts the bridge and leaves it waiting for the host. It also adds a `ros2` function to `~/.bashrc` that runs the ROS 2 CLI inside the bridge container. After a new shell, `ros2 topic list` is the same as `bash scripts/ros2.sh topic list`. The container has to be up.
 
 Log out and back in, then reboot:
 
@@ -22,7 +22,7 @@ Log out and back in, then reboot:
 sudo reboot
 ```
 
-After reboot, the ESP should be on `/dev/ttyAMA0` (Pi 5) or `/dev/serial0` (other Pi models).
+After reboot, the ESP should be on `/dev/ttyAMA0` (Pi 5) or `/dev/serial0` (other Pi models). The bridge service starts on its own and waits for `/cmd_vel` and `/joint_goals`.
 
 ## Join the teleop access point
 
@@ -41,16 +41,26 @@ export UGV_SERIAL_PORT=/dev/ttyUSB0
 bash scripts/up.sh
 ```
 
-## On the Pi, every time you want the bridge
+## On the Pi after a reboot
+
+`prepare-pi.sh` enables `ugv-rover-bridge.service`. A reboot runs `scripts/up.sh`, waits until the access-point client has an address, and starts the bridge. The node then waits for `/cmd_vel` and `/joint_goals`. `join-ap.sh` already saves that Wi-Fi connection, so it comes back on its own. When the connection comes up later, NetworkManager restarts the bridge so DDS uses the new address.
+
+On a machine that already ran `prepare-pi.sh` before this service existed:
+
+```bash
+bash scripts/install-boot.sh
+```
+
+The first start downloads the ROS 2 Jazzy image and builds `ugv_rover_bridge`. That needs a network connection and several minutes. Later boots reuse the image.
+
+To rebuild, or to start the bridge without rebooting:
 
 ```bash
 cd ~/ugv_rover_ros2_bridge
 bash scripts/up.sh
 ```
 
-The first run downloads the ROS 2 Jazzy image and builds `ugv_rover_bridge`. That needs a network connection and several minutes. Later runs reuse the image.
-
-`up.sh` stops a running `ugv_rpi/app.py`, maps the UART into the container as `/dev/ugv`, and starts the bridge in the background. The container restarts on its own until you run `down.sh`.
+`up.sh` stops a running `ugv_rpi/app.py`, maps the UART into the container as `/dev/ugv`, and starts the bridge in the background. Docker restarts the container if the process exits. `bash scripts/down.sh` stops it until the next reboot. `sudo systemctl disable --now ugv-rover-bridge` leaves it stopped across reboots.
 
 Watch the log until it prints `ESP stream up` and a battery voltage:
 
@@ -128,7 +138,7 @@ Another computer on the same LAN sees these topics when it uses ROS 2 Jazzy and 
 bash scripts/down.sh
 ```
 
-On a normal stop the node writes `{"T":1,"L":0,"R":0}` so the wheels stop and the servos keep torque. Set `release_servos_on_shutdown: true` in the config if a stop should also drop every servo.
+That stops the bridge until the next reboot, which starts it again. On a normal stop the node writes `{"T":1,"L":0,"R":0}` so the wheels stop and the servos keep torque. Set `release_servos_on_shutdown: true` in the config if a stop should also drop every servo.
 
 ## What crosses the UART
 

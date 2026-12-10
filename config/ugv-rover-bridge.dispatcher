@@ -1,0 +1,24 @@
+#!/bin/bash
+# NetworkManager runs this when a connection comes up. Restart the bridge once
+# the teleop access point has an address, so Fast DDS binds to that interface.
+# scripts/install-boot.sh copies this to /etc/NetworkManager/dispatcher.d/.
+iface="$1"
+action="$2"
+
+if [[ "${action}" != "up" ]]; then
+  exit 0
+fi
+if [[ "${CONNECTION_ID:-}" != "@CON@" ]]; then
+  exit 0
+fi
+if [[ "${IP4_NUM_ADDRESSES:-0}" -lt 1 ]]; then
+  exit 0
+fi
+
+state="$(systemctl is-active ugv-rover-bridge.service 2>/dev/null || true)"
+if [[ "${state}" == "activating" ]]; then
+  exit 0
+fi
+
+logger -t ugv-rover-bridge "access point ${CONNECTION_ID} is up on ${iface}; restarting the bridge"
+systemctl restart ugv-rover-bridge.service

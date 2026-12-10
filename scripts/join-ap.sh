@@ -170,7 +170,7 @@ cmd_up() {
   fi
   echo "Connected to ${AP_SSID} at ${addr}."
   ip -4 route show dev "$iface" | sed 's/^/  /'
-  echo "ROS_DOMAIN_ID ${ROS_DOMAIN_ID}. Start the bridge with: bash scripts/up.sh"
+  echo "ROS_DOMAIN_ID ${ROS_DOMAIN_ID}. The bridge starts on boot. To start it now: bash scripts/up.sh"
 }
 
 cmd_down() {
