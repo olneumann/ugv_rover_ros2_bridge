@@ -37,7 +37,15 @@ if [[ -z "${ROS_DOMAIN_ID:-}" && -f config/rover-ap.env ]]; then
   ROS_DOMAIN_ID="$(awk -F= '/^ROS_DOMAIN_ID=/{gsub(/["'\'']/, "", $2); print $2; exit}' config/rover-ap.env)"
 fi
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+if [[ -z "${TELEOP_IP:-}" && -f config/rover-ap.env ]]; then
+  TELEOP_IP="$(awk -F= '/^TELEOP_IP=/{gsub(/["'\'']/, "", $2); print $2; exit}' config/rover-ap.env)"
+fi
+export ROS_AUTOMATIC_DISCOVERY_RANGE="${ROS_AUTOMATIC_DISCOVERY_RANGE:-SUBNET}"
+if [[ -n "${TELEOP_IP:-}" ]]; then
+  export ROS_STATIC_PEERS="${ROS_STATIC_PEERS:-$TELEOP_IP}"
+fi
 echo "ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}"
+echo "ROS discovery: ${ROS_AUTOMATIC_DISCOVERY_RANGE} peer ${ROS_STATIC_PEERS:-<subnet multicast>}"
 
 if pgrep -f 'ugv_rpi/app.py' >/dev/null 2>&1; then
   echo "Stopping Waveshare app.py so it releases ${UGV_SERIAL_PORT}."
