@@ -33,6 +33,12 @@ fi
 
 export UGV_SERIAL_PORT
 
+if [[ -z "${ROS_DOMAIN_ID:-}" && -f config/rover-ap.env ]]; then
+  ROS_DOMAIN_ID="$(awk -F= '/^ROS_DOMAIN_ID=/{gsub(/["'\'']/, "", $2); print $2; exit}' config/rover-ap.env)"
+fi
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+echo "ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}"
+
 if pgrep -f 'ugv_rpi/app.py' >/dev/null 2>&1; then
   echo "Stopping Waveshare app.py so it releases ${UGV_SERIAL_PORT}."
   if ! pkill -f 'ugv_rpi/app.py'; then

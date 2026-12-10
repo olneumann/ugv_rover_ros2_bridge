@@ -22,7 +22,19 @@ Log out and back in, then reboot:
 sudo reboot
 ```
 
-After reboot, the ESP should be on `/dev/ttyAMA0` (Pi 5) or `/dev/serial0` (other Pi models). For a USB serial adapter, start with that device:
+After reboot, the ESP should be on `/dev/ttyAMA0` (Pi 5) or `/dev/serial0` (other Pi models).
+
+## Join the teleop access point
+
+The operator Pi in `ugv_rover_teleop` hosts a Wi-Fi network with `bash scripts/rover-ap.sh up`. This rover joins it. Copy the SSID and password into `config/rover-ap.env` so they match that repo, then:
+
+```bash
+bash scripts/join-ap.sh up
+```
+
+The profile reconnects at boot. `bash scripts/join-ap.sh status` shows the address. `bash scripts/join-ap.sh down` disconnects. The bridge container uses the host network, so it sees this address. `scripts/up.sh` reads `ROS_DOMAIN_ID` from the same file unless you already exported one.
+
+For a USB serial adapter instead of the GPIO UART, start the bridge with that device:
 
 ```bash
 export UGV_SERIAL_PORT=/dev/ttyUSB0
