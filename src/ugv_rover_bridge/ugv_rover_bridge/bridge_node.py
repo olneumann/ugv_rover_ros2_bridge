@@ -177,8 +177,8 @@ class UgvBridge(Node):
             ("main", 2),
             ("module", 2),
             ("feedback_period_ms", 50),
-            ("servo_speed", 400),
-            ("servo_acc", 20),
+            ("servo_speed", 2000),
+            ("servo_acc", 80),
             ("gimbal_speed", 120),
             ("gimbal_acc", 32),
         )

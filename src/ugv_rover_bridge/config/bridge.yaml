@@ -29,8 +29,9 @@ ugv_bridge:
     # Seconds between T:505 reads of SO-101 IDs 1..6. 0 disables the poll.
     # Pan and tilt already arrive inside T:1001 when module is 2.
     servo_poll_period: 0.2
-    servo_speed: 400
-    servo_acc: 20
+    # STS steps/s and acceleration (0..254). 3400 steps/s is the servo maximum.
+    servo_speed: 2000
+    servo_acc: 80
     gimbal_speed: 120
     gimbal_acc: 32
 
