@@ -261,6 +261,12 @@ def oled_host_command(ip, iface):
     return {"T": 32, "ip": ip or "", "iface": (iface or "")[:16]}
 
 
+def led_command(level):
+    """``T:132``. Both headlights, PWM 0 off through 255 full."""
+    pwm = min(255, max(0, int(level)))
+    return {"T": 132, "IO4": pwm, "IO5": pwm}
+
+
 def read_host_ipv4():
     """IPv4 of this machine. The container uses the host network, so this is the Pi."""
     import fcntl

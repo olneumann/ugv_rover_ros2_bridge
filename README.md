@@ -121,6 +121,13 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
 bash scripts/ros2.sh topic echo /joint_states
 ```
 
+Headlights take one PWM for both channels. 0 is off and 255 is full. The bridge sends `{"T":132,"IO4":255,"IO5":255}`.
+
+```bash
+bash scripts/ros2.sh topic pub --once /lights std_msgs/msg/UInt8 "{data: 255}"
+bash scripts/ros2.sh topic pub --once /lights std_msgs/msg/UInt8 "{data: 0}"
+```
+
 E-stop zeros the wheels and releases torque on every servo, including the arm and the camera:
 
 ```bash
@@ -168,6 +175,7 @@ The bridge also sends the Pi's IPv4 as `{"T":32,"ip":"192.168.1.42","iface":"wla
 | `/battery` `sensor_msgs/BatteryState` | ESP to Pi | `v` centivolts, so 1197 is 11.97 V |
 | `/joint_states` | ESP to Pi | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2, SO-101 from `T:505`, RoArm joints when `module` is 1 |
 | `/joint_goals` `sensor_msgs/JointState` | Pi to ESP | SO-101 ticks as `T:507` or `T:506`, camera as `T:133`, RoArm as `T:102` or `T:101`. One message may name the camera and the arm |
+| `/lights` `std_msgs/UInt8` | Pi to ESP | `T:132`. `data` is PWM 0..255 on IO4 and IO5 together |
 
 IMU axes are the raw chip axes in `base_link`. With `module: 1` the firmware replaces `ax`, `ay`, and `az` with the arm position, so the bridge marks linear acceleration unknown.
 

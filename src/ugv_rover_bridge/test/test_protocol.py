@@ -7,6 +7,7 @@ from ugv_rover_bridge.protocol import (
     bringup_lines,
     choose_host_ipv4,
     clamp_gimbal,
+    led_command,
     oled_host_command,
     gyro_rad_s,
     integrate,
@@ -132,6 +133,13 @@ def test_bus_id_1_is_the_so101_shoulder():
     assert SERVO_NAMES[7] == "camera_tilt"
     assert SERVO_NAMES[8] == "camera_pan"
     assert 11 not in SERVO_NAMES
+
+
+def test_headlights_use_one_pwm_on_both_channels():
+    assert led_command(255) == {"T": 132, "IO4": 255, "IO5": 255}
+    assert led_command(0) == {"T": 132, "IO4": 0, "IO5": 0}
+    assert led_command(-4)["IO4"] == 0
+    assert led_command(400)["IO5"] == 255
 
 
 def test_oled_host_prefers_the_default_route():

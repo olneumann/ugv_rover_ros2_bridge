@@ -60,3 +60,5 @@ ugv_bridge:
     battery_topic: /battery
     joint_states_topic: /joint_states
     joint_goals_topic: /joint_goals
+    # Headlights. 0 is off, 255 is full. Both IO4 and IO5 get this PWM.
+    lights_topic: /lights

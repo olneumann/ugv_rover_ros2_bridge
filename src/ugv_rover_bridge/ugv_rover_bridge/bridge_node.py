@@ -13,6 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState, Imu, JointState, MagneticField
+from std_msgs.msg import UInt8
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
@@ -30,6 +31,7 @@ from ugv_rover_bridge.protocol import (
     clamp_gimbal,
     gimbal_command,
     gyro_rad_s,
+    led_command,
     integrate,
     limit_twist,
     mag_tesla,
@@ -143,6 +145,9 @@ class UgvBridge(Node):
             self._on_joint_goals,
             STATE_QOS,
         )
+        self.create_subscription(
+            UInt8, self.get_parameter("lights_topic").value, self._on_lights, STATE_QOS
+        )
         self.create_service(Trigger, "~/stop", self._on_stop)
         self.create_service(Trigger, "~/estop", self._on_estop)
         self.create_service(Trigger, "~/clear_estop", self._on_clear_estop)
@@ -169,6 +174,7 @@ class UgvBridge(Node):
             ("battery_topic", "/battery"),
             ("joint_states_topic", "/joint_states"),
             ("joint_goals_topic", "/joint_goals"),
+            ("lights_topic", "/lights"),
         )
         for name, default in text:
             self.declare_parameter(name, default)
@@ -484,6 +490,9 @@ class UgvBridge(Node):
         if not self._wheels_held and now - self._last_repeat >= 0.2:
             self._send({"T": 13, "X": self._last_twist[0], "Z": self._last_twist[1]})
             self._last_repeat = now
+
+    def _on_lights(self, msg):
+        self._send(led_command(msg.data))
 
     def _on_joint_goals(self, msg):
         if self._estop:

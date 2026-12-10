@@ -74,7 +74,7 @@ flowchart TB
   bridge --> mag
   bridge --> bat
   bridge --> joints
-  bridge -->|T:13 T:133 T:506 T:507| esp
+  bridge -->|T:13 T:132 T:133 T:506 T:507| esp
   esp -->|T:1001 T:505| bridge
 ```
 
@@ -87,6 +87,7 @@ flowchart TB
 | `/battery` | `sensor_msgs/BatteryState` | out | `v` centivolts, so 1197 is 11.97 V |
 | `/joint_states` | `sensor_msgs/JointState` | out | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2. SO-101 joints from `T:505` |
 | `/joint_goals` | `sensor_msgs/JointState` | into the bridge | camera as `T:133`, SO-101 as `T:507` or `T:506`. One message may name both |
+| `/lights` | `std_msgs/UInt8` | into the bridge | `T:132`. PWM 0..255, written to IO4 and IO5 |
 
 `/cmd_vel` has to keep arriving faster than `cmd_vel_timeout` (0.5 s). A quiet publisher lets the bridge roll until that timeout, then it sends `T:1` zeros. `T:13` does not refresh the firmware watchdog, so the bridge also repeats the last twist about every 0.2 s while the command is fresh.
 
