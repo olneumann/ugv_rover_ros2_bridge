@@ -48,7 +48,7 @@ bash scripts/logs.sh
 
 ## Talk to the robot
 
-Keyboard driving and a SO-101 teacher arm are the `ugv_rover_open_loop_control` node. It publishes this `/cmd_vel` and `/joint_goals`, and the bridge copies them onto the rover.
+Keyboard driving and a SO-101 teacher arm are `ugv_rover_teleop`. It publishes this `/cmd_vel` and `/joint_goals`, and the bridge copies them onto the rover.
 
 These commands run the ROS 2 tools inside the container. After `prepare-pi.sh` and a new shell, `ros2` is the same CLI, so `ros2 topic list` works on its own. Publish `cmd_vel` faster than `cmd_vel_timeout` (0.5 s in the config). A publisher that sends one message and goes quiet lets the bridge roll for that timeout, then it sends a closed-loop stop.
 
