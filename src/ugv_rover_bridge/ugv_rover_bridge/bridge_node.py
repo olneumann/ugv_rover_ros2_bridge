@@ -28,6 +28,7 @@ from ugv_rover_bridge.protocol import (
     accel_mps2,
     body_twist,
     bringup_lines,
+    camera_torque_command,
     clamp_gimbal,
     gimbal_command,
     gyro_rad_s,
@@ -83,6 +84,7 @@ class UgvBridge(Node):
         self._pan_deg = 0.0
         self._tilt_deg = 0.0
         self._so101_torque = False
+        self._gimbal_torque = False
 
         main = int(self.get_parameter("main").value)
         module = int(self.get_parameter("module").value)
@@ -513,6 +515,12 @@ class UgvBridge(Node):
             self._pan_deg, self._tilt_deg = pan, tilt
             if clamped:
                 self.get_logger().warning("gimbal goal clamped to pan [-180, 180] and tilt [-30, 90]")
+            if not self._gimbal_torque:
+                # Same as the arm: a goal position does not enable torque, and T:0 drops it.
+                for line in camera_torque_command():
+                    self._send(line)
+                self._gimbal_torque = True
+                self.get_logger().info("pan-tilt torque on")
             self._send(gimbal_command(pan, tilt, self._gimbal_speed, self._gimbal_acc))
         so101 = {name: goals[name] for name in goals if name in SO101}
         lines, clamped = so101_commands(
@@ -552,6 +560,7 @@ class UgvBridge(Node):
         self._estop = True
         self._wheels_held = True
         self._so101_torque = False
+        self._gimbal_torque = False
         self._last_cmd = None
         self._send({"T": 0})
         response.success = True
@@ -563,7 +572,9 @@ class UgvBridge(Node):
         self._send({"T": 1, "L": 0.0, "R": 0.0})
         self._wheels_held = True
         response.success = True
-        response.message = "e-stop cleared; the next SO-101 joint goal turns arm torque back on"
+        response.message = (
+            "e-stop cleared; the next joint goal turns torque back on for the joints it names"
+        )
         return response
 
     def shutdown_link(self):

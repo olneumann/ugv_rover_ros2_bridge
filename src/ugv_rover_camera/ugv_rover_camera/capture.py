@@ -1,6 +1,149 @@
-"""V4L2 open and JPEG encode for the rover camera. No ROS imports."""
+"""Read MJPEG from a V4L2 camera.
 
+The camera compresses the frame. This module copies those JPEG bytes out.
+Nothing here links OpenCV, so the container does not install it.
+"""
+
+import ctypes
+import fcntl
+import mmap
+import os
+import select
 import threading
+
+V4L2_BUF_TYPE_VIDEO_CAPTURE = 1
+V4L2_MEMORY_MMAP = 1
+V4L2_FIELD_NONE = 1
+# fourcc MJPG, little-endian on the wire.
+V4L2_PIX_FMT_MJPEG = 0x47504A4D
+
+
+def _ioc(direction, number, size):
+    return (direction << 30) | (size << 16) | (ord("V") << 8) | number
+
+
+def _ior(number, size):
+    return _ioc(2, number, size)
+
+
+def _iow(number, size):
+    return _ioc(1, number, size)
+
+
+def _iowr(number, size):
+    return _ioc(3, number, size)
+
+
+class _Timeval(ctypes.Structure):
+    _fields_ = [("sec", ctypes.c_long), ("usec", ctypes.c_long)]
+
+
+class _Timecode(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+        ("frames", ctypes.c_uint8),
+        ("seconds", ctypes.c_uint8),
+        ("minutes", ctypes.c_uint8),
+        ("hours", ctypes.c_uint8),
+        ("userbits", ctypes.c_uint8 * 4),
+    ]
+
+
+class _BufferMemory(ctypes.Union):
+    _fields_ = [
+        ("offset", ctypes.c_uint32),
+        ("userptr", ctypes.c_ulong),
+        ("planes", ctypes.c_void_p),
+        ("fd", ctypes.c_int32),
+    ]
+
+
+class _V4l2Buffer(ctypes.Structure):
+    _fields_ = [
+        ("index", ctypes.c_uint32),
+        ("type", ctypes.c_uint32),
+        ("bytesused", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+        ("field", ctypes.c_uint32),
+        ("timestamp", _Timeval),
+        ("timecode", _Timecode),
+        ("sequence", ctypes.c_uint32),
+        ("memory", ctypes.c_uint32),
+        ("m", _BufferMemory),
+        ("length", ctypes.c_uint32),
+        ("reserved2", ctypes.c_uint32),
+        ("request_fd", ctypes.c_int32),
+    ]
+
+
+class _PixFormat(ctypes.Structure):
+    _fields_ = [
+        ("width", ctypes.c_uint32),
+        ("height", ctypes.c_uint32),
+        ("pixelformat", ctypes.c_uint32),
+        ("field", ctypes.c_uint32),
+        ("bytesperline", ctypes.c_uint32),
+        ("sizeimage", ctypes.c_uint32),
+        ("colorspace", ctypes.c_uint32),
+        ("priv", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+        ("ycbcr_enc", ctypes.c_uint32),
+        ("quantization", ctypes.c_uint32),
+        ("xfer_func", ctypes.c_uint32),
+    ]
+
+
+class _Format(ctypes.Structure):
+    class _Union(ctypes.Union):
+        _fields_ = [("pix", _PixFormat), ("raw_data", ctypes.c_uint8 * 200)]
+
+    _fields_ = [("type", ctypes.c_uint32), ("fmt", _Union)]
+
+
+class _RequestBuffers(ctypes.Structure):
+    _fields_ = [
+        ("count", ctypes.c_uint32),
+        ("type", ctypes.c_uint32),
+        ("memory", ctypes.c_uint32),
+        ("capabilities", ctypes.c_uint32),
+        ("flags", ctypes.c_uint8),
+        ("reserved", ctypes.c_uint8 * 3),
+    ]
+
+
+class _Fract(ctypes.Structure):
+    _fields_ = [("numerator", ctypes.c_uint32), ("denominator", ctypes.c_uint32)]
+
+
+class _CaptureParm(ctypes.Structure):
+    _fields_ = [
+        ("capability", ctypes.c_uint32),
+        ("capturemode", ctypes.c_uint32),
+        ("timeperframe", _Fract),
+        ("extendedmode", ctypes.c_uint32),
+        ("readbuffers", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32 * 4),
+    ]
+
+
+class _StreamParm(ctypes.Structure):
+    class _Union(ctypes.Union):
+        _fields_ = [("capture", _CaptureParm), ("raw_data", ctypes.c_uint8 * 200)]
+
+    _fields_ = [("type", ctypes.c_uint32), ("parm", _Union)]
+
+
+BUFFER_BYTES = ctypes.sizeof(_V4l2Buffer)
+VIDIOC_QUERYCAP = _ior(0, 104)
+VIDIOC_S_FMT = _iowr(5, ctypes.sizeof(_Format))
+VIDIOC_REQBUFS = _iowr(8, ctypes.sizeof(_RequestBuffers))
+VIDIOC_QUERYBUF = _iowr(9, BUFFER_BYTES)
+VIDIOC_QBUF = _iowr(15, BUFFER_BYTES)
+VIDIOC_DQBUF = _iowr(17, BUFFER_BYTES)
+VIDIOC_STREAMON = _iow(18, ctypes.sizeof(ctypes.c_int))
+VIDIOC_STREAMOFF = _iow(19, ctypes.sizeof(ctypes.c_int))
+VIDIOC_S_PARM = _iowr(22, ctypes.sizeof(_StreamParm))
 
 
 class FrameSlot:
@@ -25,20 +168,8 @@ class FrameSlot:
             return self._payload
 
 
-def clamp_quality(quality):
-    try:
-        value = int(quality)
-    except (TypeError, ValueError):
-        return 70
-    if value < 1:
-        return 1
-    if value > 100:
-        return 100
-    return value
-
-
 def capture_rate(fps):
-    """Hz used for both the camera and the publisher. Kept inside 1..30."""
+    """Hz requested from the camera and used by the publisher. Kept inside 1..30."""
     try:
         rate = float(fps)
     except (TypeError, ValueError):
@@ -50,36 +181,113 @@ def capture_rate(fps):
     return rate
 
 
+class MjpegCapture:
+    """Memory-mapped V4L2 capture that yields the camera's own JPEG."""
+
+    def __init__(self, device, width, height, fps):
+        self._fd = None
+        self._maps = []
+        self._streaming = False
+        self._type = ctypes.c_int(V4L2_BUF_TYPE_VIDEO_CAPTURE)
+        self.width = int(width)
+        self.height = int(height)
+        self._fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            self._configure(int(width), int(height), capture_rate(fps))
+        except OSError:
+            self.release()
+            raise
+
+    def _configure(self, width, height, fps):
+        fmt = _Format()
+        fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+        fmt.fmt.pix.width = width
+        fmt.fmt.pix.height = height
+        fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_MJPEG
+        fmt.fmt.pix.field = V4L2_FIELD_NONE
+        fcntl.ioctl(self._fd, VIDIOC_S_FMT, fmt)
+        if fmt.fmt.pix.pixelformat != V4L2_PIX_FMT_MJPEG:
+            raise OSError("camera did not accept MJPEG")
+        self.width = int(fmt.fmt.pix.width)
+        self.height = int(fmt.fmt.pix.height)
+        parm = _StreamParm()
+        parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+        parm.parm.capture.timeperframe.numerator = 1
+        parm.parm.capture.timeperframe.denominator = int(fps)
+        try:
+            fcntl.ioctl(self._fd, VIDIOC_S_PARM, parm)
+        except OSError:
+            pass
+        req = _RequestBuffers()
+        req.count = 2
+        req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+        req.memory = V4L2_MEMORY_MMAP
+        fcntl.ioctl(self._fd, VIDIOC_REQBUFS, req)
+        if req.count < 1:
+            raise OSError("camera provided no buffers")
+        for index in range(int(req.count)):
+            buf = _V4l2Buffer()
+            buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+            buf.memory = V4L2_MEMORY_MMAP
+            buf.index = index
+            fcntl.ioctl(self._fd, VIDIOC_QUERYBUF, buf)
+            mapped = mmap.mmap(
+                self._fd,
+                buf.length,
+                mmap.MAP_SHARED,
+                mmap.PROT_READ | mmap.PROT_WRITE,
+                offset=buf.m.offset,
+            )
+            self._maps.append(mapped)
+            fcntl.ioctl(self._fd, VIDIOC_QBUF, buf)
+        fcntl.ioctl(self._fd, VIDIOC_STREAMON, self._type)
+        self._streaming = True
+
+    def read(self, timeout):
+        """JPEG bytes, b'' when the wait elapsed, or None when the device failed."""
+        if self._fd is None:
+            return None
+        ready, _, _ = select.select([self._fd], [], [], max(0.0, float(timeout)))
+        if not ready:
+            return b""
+        buf = _V4l2Buffer()
+        buf.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+        buf.memory = V4L2_MEMORY_MMAP
+        try:
+            fcntl.ioctl(self._fd, VIDIOC_DQBUF, buf)
+        except BlockingIOError:
+            return b""
+        except OSError:
+            return None
+        try:
+            payload = bytes(self._maps[buf.index][: buf.bytesused])
+        finally:
+            try:
+                fcntl.ioctl(self._fd, VIDIOC_QBUF, buf)
+            except OSError:
+                return None
+        if len(payload) < 2 or payload[:2] != b"\xff\xd8":
+            return b""
+        return payload
+
+    def release(self):
+        if self._fd is None:
+            return
+        if self._streaming:
+            try:
+                fcntl.ioctl(self._fd, VIDIOC_STREAMOFF, self._type)
+            except OSError:
+                pass
+            self._streaming = False
+        for mapped in self._maps:
+            mapped.close()
+        self._maps = []
+        os.close(self._fd)
+        self._fd = None
+
+
 def open_capture(device, width, height, fps):
-    import cv2
-
     try:
-        cap = cv2.VideoCapture(device, cv2.CAP_V4L2)
-    except cv2.error:
+        return MjpegCapture(device, width, height, fps)
+    except OSError:
         return None
-    if cap is None or not cap.isOpened():
-        if cap is not None:
-            cap.release()
-        return None
-    fourcc = cv2.VideoWriter_fourcc(*"MJPG")
-    cap.set(cv2.CAP_PROP_FOURCC, fourcc)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(width))
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(height))
-    cap.set(cv2.CAP_PROP_FPS, float(fps))
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-    return cap
-
-
-def encode_jpeg(frame, quality):
-    import cv2
-
-    if frame is None:
-        return b""
-    ok, buf = cv2.imencode(
-        ".jpg",
-        frame,
-        [int(cv2.IMWRITE_JPEG_QUALITY), clamp_quality(quality)],
-    )
-    if not ok:
-        return b""
-    return bytes(buf)

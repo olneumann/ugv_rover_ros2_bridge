@@ -227,6 +227,18 @@ def gimbal_command(pan_deg, tilt_deg, speed, acc):
     }
 
 
+def camera_torque_command():
+    """``T:508`` for tilt ID 7 and pan ID 8.
+
+    SRAM torque enable comes up at 0. ``T:133`` writes a goal and does not turn
+    torque on, so the head stays where it is until these two lines.
+    """
+    return [
+        {"T": 508, "id": CAMERA["camera_tilt"], "cmd": 1},
+        {"T": 508, "id": CAMERA["camera_pan"], "cmd": 1},
+    ]
+
+
 _VIRTUAL_PREFIXES = ("docker", "br-", "veth", "virbr")
 _PREFERRED_IFACES = ("wlan0", "eth0", "end0")
 

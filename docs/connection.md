@@ -101,7 +101,7 @@ flowchart TB
 | `/lights` | `std_msgs/UInt8` | into the bridge | `T:132`. PWM 0..255, written to IO4 and IO5 |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | out of the camera container | JPEG from the Pi V4L2 device. `frame_id` is `camera_optical_frame`. Pan and tilt stay on `/joint_states` |
 
-The camera topic is reliable, keep-last 1. Default size is 640×480 at 10 Hz, JPEG quality 70, from `src/ugv_rover_camera/config/camera.yaml`. `scripts/up.sh` starts that container when the capture device exists. `UGV_CAMERA_ENABLE=false` leaves it stopped. The raw `sensor_msgs/Image` is unpublished.
+The camera topic is reliable, keep-last 1. The default request is 640×480 at 10 Hz, from `src/ugv_rover_camera/config/camera.yaml`. The bytes are the camera's MJPEG. `scripts/up.sh` starts that container from `ros:jazzy-ros-base` when the capture device exists. `UGV_CAMERA_ENABLE=false` leaves it stopped. The raw `sensor_msgs/Image` is unpublished.
 
 `/cmd_vel` has to keep arriving faster than `cmd_vel_timeout` (0.5 s). A quiet publisher lets the bridge roll until that timeout, then it sends `T:1` zeros. `T:13` does not refresh the firmware watchdog, so the bridge also repeats the last twist about every 0.2 s while the command is fresh.
 

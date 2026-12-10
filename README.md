@@ -4,7 +4,7 @@ This folder runs on the Raspberry Pi that has the ESP32 driver board on its GPIO
 
 The bridge container opens that port and is the ROS 2 node for the `ugv_rover_esp_firmware`. The firmware speaks one JSON object per line at 115200 8N1. The container publishes odometry, IMU, magnetometer, battery, and joint state from that stream, and it turns `/cmd_vel` into `{"T":13,"X":...,"Z":...}`.
 
-The camera container opens the Pi V4L2 device and publishes JPEG frames on `/camera/image_raw/compressed`. The UART stays with the bridge. `scripts/up.sh` starts the camera container when `/dev/video0` exists, or when `UGV_CAMERA_DEVICE` names another capture node.
+The camera container opens the Pi V4L2 device and publishes that camera's MJPEG on `/camera/image_raw/compressed`. It uses the `ros:jazzy-ros-base` image already on the Pi, with this package mounted in, and does not install OpenCV. The UART stays with the bridge. `scripts/up.sh` starts the camera container when `/dev/video0` exists, or when `UGV_CAMERA_DEVICE` names another capture node.
 
 ## On the Pi, once
 
@@ -53,7 +53,7 @@ On a machine that already ran `prepare-pi.sh` before this service existed:
 bash scripts/install-boot.sh
 ```
 
-The first start downloads the ROS 2 Jazzy image and builds `ugv_rover_bridge`. With a camera device it also builds `ugv_rover_camera`. That needs a network connection and several minutes. Later boots reuse the images.
+The first start downloads the ROS 2 Jazzy image and builds `ugv_rover_bridge`. That needs a network connection and several minutes. Later boots reuse the image. The camera container uses that same ROS base and the camera package from this repo. It does not install OpenCV.
 
 To rebuild, or to start the bridge without rebooting:
 
@@ -110,7 +110,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
   "{name: ['shoulder_pan'], position: [0.4]}"
 ```
 
-One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. The first SO-101 goal also sends `{"T":508,"cmd":1}`, because a position command does not turn torque on by itself.
+One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. A position command does not turn torque on. The first SO-101 goal sends `{"T":508,"cmd":1}` for IDs 1..6. The first camera goal sends `{"T":508,"id":7,"cmd":1}` and `{"T":508,"id":8,"cmd":1}`.
 
 ```bash
 bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
@@ -123,7 +123,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
 bash scripts/ros2.sh topic echo /joint_states
 ```
 
-The camera container publishes JPEG on `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`). The default is 640×480, quality 70, 10 Hz, `frame_id` `camera_optical_frame`. The raw image stays unpublished so the access point carries the JPEG. `bash scripts/ros2.sh topic hz /camera/image_raw/compressed` shows the rate. The camera log prints `publishing ... jpeg` once a frame is encoded. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
+The camera container publishes the camera's own MJPEG on `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`). The default request is 640×480 at 10 Hz, `frame_id` `camera_optical_frame`. The raw image stays unpublished so the access point carries the JPEG. `bash scripts/ros2.sh topic hz /camera/image_raw/compressed` shows the rate. The camera log prints `publishing ... jpeg` once a frame arrives. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
 
 ```bash
 UGV_CAMERA_DEVICE=/dev/video0 bash scripts/up.sh
@@ -150,7 +150,7 @@ bash scripts/ros2.sh service call /ugv_bridge/estop std_srvs/srv/Trigger {}
 bash scripts/ros2.sh service call /ugv_bridge/clear_estop std_srvs/srv/Trigger {}
 ```
 
-`clear_estop` allows `/cmd_vel` again. The next `/joint_goals` that names an SO-101 joint sends `{"T":508,"cmd":1}` so that arm holds again. Camera torque stays off until a torque command for those servos.
+`clear_estop` allows `/cmd_vel` again. The next `/joint_goals` that names an SO-101 joint sends `{"T":508,"cmd":1}` so that arm holds again. The next goal that names the camera turns torque back on for the pan and tilt servos.
 
 Another computer on the same LAN sees these topics when it uses ROS 2 Jazzy and the same `ROS_DOMAIN_ID` (default 0). Set a different id before `up.sh` with `export ROS_DOMAIN_ID=7`.
 

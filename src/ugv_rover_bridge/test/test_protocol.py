@@ -6,6 +6,7 @@ from ugv_rover_bridge.protocol import (
     body_twist,
     bringup_lines,
     choose_host_ipv4,
+    camera_torque_command,
     clamp_gimbal,
     led_command,
     oled_host_command,
@@ -162,6 +163,13 @@ def test_oled_host_prefers_the_default_route():
     }
     assert oled_host_command("", "wlan0")["ip"] == ""
     assert len(oled_host_command("10.0.0.1", "a" * 40)["iface"]) == 16
+
+
+def test_camera_torque_is_the_pan_and_tilt_servos():
+    assert camera_torque_command() == [
+        {"T": 508, "id": 7, "cmd": 1},
+        {"T": 508, "id": 8, "cmd": 1},
+    ]
 
 
 def test_gimbal_clamp_and_bringup():

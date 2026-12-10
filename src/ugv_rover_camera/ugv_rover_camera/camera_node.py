@@ -12,7 +12,7 @@ from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 
-from ugv_rover_camera.capture import FrameSlot, capture_rate, clamp_quality, encode_jpeg, open_capture
+from ugv_rover_camera.capture import FrameSlot, capture_rate, open_capture
 
 IMAGE_QOS = QoSProfile(
     history=HistoryPolicy.KEEP_LAST, depth=1, reliability=ReliabilityPolicy.RELIABLE
@@ -28,7 +28,6 @@ class UgvCamera(Node):
         self._height = max(1, int(self.get_parameter("height").value))
         self._rate = capture_rate(self.get_parameter("fps").value)
         self._period = 1.0 / self._rate
-        self._quality = clamp_quality(self.get_parameter("jpeg_quality").value)
         self._frame_id = str(self.get_parameter("frame_id").value)
         self._topic = str(self.get_parameter("image_topic").value)
         self._running = True
@@ -44,7 +43,7 @@ class UgvCamera(Node):
             self.get_logger().info(f"fps {asked} clamped to {self._rate:.0f}")
         self.get_logger().info(
             f"opening {self._device} as {self._width}x{self._height} "
-            f"jpeg quality {self._quality}, topic {self._topic}"
+            f"MJPEG at {self._rate:.0f} Hz, topic {self._topic}"
         )
 
     def _declare(self):
@@ -53,7 +52,6 @@ class UgvCamera(Node):
         self.declare_parameter("image_topic", "/camera/image_raw/compressed")
         self.declare_parameter("width", 640)
         self.declare_parameter("height", 480)
-        self.declare_parameter("jpeg_quality", 70)
         self.declare_parameter("fps", 10.0)
 
     def _capture_loop(self):
@@ -68,17 +66,19 @@ class UgvCamera(Node):
                     self._sleep(2.0)
                     continue
                 self._announced = False
-                self.get_logger().info(f"camera open on {self._device}")
+                self.get_logger().info(
+                    f"camera open on {self._device} {self._cap.width}x{self._cap.height}"
+                )
             started = time.monotonic()
             try:
-                ok, frame = self._cap.read()
+                payload = self._cap.read(self._period)
             except Exception as exc:
                 self.get_logger().warning(
                     f"camera read failed: {exc}",
                     throttle_duration_sec=10.0,
                 )
-                ok, frame = False, None
-            if not ok or frame is None:
+                payload = None
+            if payload is None:
                 self.get_logger().warning(
                     "camera frame missing. Reopening.",
                     throttle_duration_sec=10.0,
@@ -86,7 +86,6 @@ class UgvCamera(Node):
                 self._release()
                 self._sleep(1.0)
                 continue
-            payload = encode_jpeg(frame, self._quality)
             if payload:
                 self._frames.store(payload)
                 if not self._announced:

@@ -8,7 +8,5 @@ ugv_camera:
     image_topic: /camera/image_raw/compressed
     width: 640
     height: 480
-    # JPEG quality 1..100. 70 at 640x480 and 10 Hz stays small enough for the access point.
-    jpeg_quality: 70
-    # Clamped to 1..30. The raw image is not published.
+    # Clamped to 1..30. The camera's own MJPEG is published. The raw image is not.
     fps: 10.0

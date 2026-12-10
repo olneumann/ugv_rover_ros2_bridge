@@ -156,13 +156,9 @@ fi
 docker compose "${bridge_args[@]}" bridge
 
 if [[ ${#camera_profile[@]} -gt 0 ]]; then
-  camera_args=(--profile camera up -d)
-  if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_camera:jazzy >/dev/null 2>&1; then
-    camera_args+=(--no-build --force-recreate)
-  else
-    camera_args+=(--build)
-  fi
-  if ! docker compose "${camera_args[@]}" camera; then
+  # The camera node is mounted into ros:jazzy-ros-base. It does not apt-install
+  # or build an image, so a full disk can still start it.
+  if ! docker compose --profile camera up -d --no-build --force-recreate camera; then
     echo "Camera container failed to start. The bridge is still up."
   fi
 fi
