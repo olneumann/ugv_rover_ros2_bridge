@@ -291,10 +291,15 @@ def oled_host_command(ip, iface):
     return {"T": 32, "ip": ip or "", "iface": (iface or "")[:16]}
 
 
-def led_command(level):
-    """``T:132``. Both headlights, PWM 0 off through 255 full."""
-    pwm = min(255, max(0, int(level)))
-    return {"T": 132, "IO4": pwm, "IO5": pwm}
+def led_command(io4, io5=None):
+    """``T:132``. PWM 0 off through 255 full.
+
+    IO4 is the rover bottom lights. IO5 is the camera light. One argument
+    still writes that PWM to both, which is what a single headlight command did.
+    """
+    bottom = min(255, max(0, int(io4)))
+    camera = bottom if io5 is None else min(255, max(0, int(io5)))
+    return {"T": 132, "IO4": bottom, "IO5": camera}
 
 
 def read_host_ipv4():

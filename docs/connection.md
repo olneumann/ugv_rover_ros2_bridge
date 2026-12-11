@@ -98,7 +98,8 @@ flowchart TB
 | `/battery` | `sensor_msgs/BatteryState` | out | `v` centivolts, so 1197 is 11.97 V |
 | `/joint_states` | `sensor_msgs/JointState` | out | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2. SO-101 joints from `T:505` |
 | `/joint_goals` | `sensor_msgs/JointState` | into the bridge | camera as `T:133`, SO-101 as `T:507` or `T:506`. One message may name both |
-| `/lights` | `std_msgs/UInt8` | into the bridge | `T:132`. PWM 0..255, written to IO4 and IO5 |
+| `/lights` | `std_msgs/UInt8` | into the bridge | `T:132` IO4, rover bottom lights, PWM 0..255. IO5 stays as it was |
+| `/camera_light` | `std_msgs/UInt8` | into the bridge | `T:132` IO5, camera light, PWM 0..255. IO4 stays as it was |
 | `/so101_torque` | `std_msgs/Bool` | into the bridge | `T:508` cmd 1 or 0 for IDs 1..6. false also drops later SO-101 goals |
 | `/gimbal_torque` | `std_msgs/Bool` | into the bridge | `T:508` for IDs 7 and 8. false also drops later pan-tilt goals |
 | `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | out of the camera container, only when `publish_image` is true | JPEG from the Pi V4L2 device. `frame_id` is `camera_optical_frame`. Pan and tilt stay on `/joint_states` |

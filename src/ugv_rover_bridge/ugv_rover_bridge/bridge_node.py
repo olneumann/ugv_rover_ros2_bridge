@@ -91,6 +91,8 @@ class UgvBridge(Node):
         # enables torque when no controller is publishing the switches.
         self._so101_allowed = True
         self._gimbal_allowed = True
+        self._bottom_light = 0
+        self._camera_light = 0
 
         main = int(self.get_parameter("main").value)
         module = int(self.get_parameter("module").value)
@@ -157,6 +159,12 @@ class UgvBridge(Node):
             UInt8, self.get_parameter("lights_topic").value, self._on_lights, STATE_QOS
         )
         self.create_subscription(
+            UInt8,
+            self.get_parameter("camera_light_topic").value,
+            self._on_camera_light,
+            STATE_QOS,
+        )
+        self.create_subscription(
             Bool,
             self.get_parameter("so101_torque_topic").value,
             self._on_so101_torque,
@@ -195,6 +203,7 @@ class UgvBridge(Node):
             ("joint_states_topic", "/joint_states"),
             ("joint_goals_topic", "/joint_goals"),
             ("lights_topic", "/lights"),
+            ("camera_light_topic", "/camera_light"),
             ("so101_torque_topic", "/so101_torque"),
             ("gimbal_torque_topic", "/gimbal_torque"),
         )
@@ -514,7 +523,14 @@ class UgvBridge(Node):
             self._last_repeat = now
 
     def _on_lights(self, msg):
-        self._send(led_command(msg.data))
+        """Rover bottom lights, ESP IO4. The camera light on IO5 stays as it was."""
+        self._bottom_light = min(255, max(0, int(msg.data)))
+        self._send(led_command(self._bottom_light, self._camera_light))
+
+    def _on_camera_light(self, msg):
+        """Camera light, ESP IO5. The bottom lights on IO4 stay as they were."""
+        self._camera_light = min(255, max(0, int(msg.data)))
+        self._send(led_command(self._bottom_light, self._camera_light))
 
     def _on_so101_torque(self, msg):
         """Hold or release the SO-101. A false stays off through later goals."""

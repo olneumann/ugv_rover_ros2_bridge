@@ -145,6 +145,12 @@ def test_headlights_use_one_pwm_on_both_channels():
     assert led_command(400)["IO5"] == 255
 
 
+def test_bottom_and_camera_lights_are_independent():
+    assert led_command(255, 0) == {"T": 132, "IO4": 255, "IO5": 0}
+    assert led_command(0, 128) == {"T": 132, "IO4": 0, "IO5": 128}
+    assert led_command(300, -1) == {"T": 132, "IO4": 255, "IO5": 0}
+
+
 def test_oled_host_prefers_the_default_route():
     addresses = {
         "lo": "127.0.0.1",

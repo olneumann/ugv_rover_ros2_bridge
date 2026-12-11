@@ -136,11 +136,13 @@ UGV_CAMERA_ENABLE=false bash scripts/up.sh
 docker compose --profile camera restart camera
 ```
 
-Headlights take one PWM for both channels. 0 is off and 255 is full. The bridge sends `{"T":132,"IO4":255,"IO5":255}`.
+The rover bottom lights are ESP IO4 and the camera light is ESP IO5. Each is PWM 0 off through 255 full. The bridge sends `{"T":132,"IO4":255,"IO5":0}` when only the bottom lights are on. A message on one topic leaves the other channel as it was.
 
 ```bash
 bash scripts/ros2.sh topic pub --once /lights std_msgs/msg/UInt8 "{data: 255}"
+bash scripts/ros2.sh topic pub --once /camera_light std_msgs/msg/UInt8 "{data: 255}"
 bash scripts/ros2.sh topic pub --once /lights std_msgs/msg/UInt8 "{data: 0}"
+bash scripts/ros2.sh topic pub --once /camera_light std_msgs/msg/UInt8 "{data: 0}"
 ```
 
 E-stop zeros the wheels and releases torque on every servo, including the arm and the camera:
@@ -190,7 +192,8 @@ The bridge also sends the Pi's IPv4 as `{"T":32,"ip":"192.168.1.42","iface":"wla
 | `/battery` `sensor_msgs/BatteryState` | ESP to Pi | `v` centivolts, so 1197 is 11.97 V |
 | `/joint_states` | ESP to Pi | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2, SO-101 from `T:505`, RoArm joints when `module` is 1 |
 | `/joint_goals` `sensor_msgs/JointState` | Pi to ESP | SO-101 ticks as `T:507` or `T:506`, camera as `T:133`, RoArm as `T:102` or `T:101`. One message may name the camera and the arm |
-| `/lights` `std_msgs/UInt8` | Pi to ESP | `T:132`. `data` is PWM 0..255 on IO4 and IO5 together |
+| `/lights` `std_msgs/UInt8` | Pi to ESP | `T:132` IO4, the rover bottom lights. PWM 0..255. IO5 stays as it was |
+| `/camera_light` `std_msgs/UInt8` | Pi to ESP | `T:132` IO5, the camera light. PWM 0..255. IO4 stays as it was |
 
 Pan and tilt angles stay in `/joint_states`. The picture is the page on this Pi, `http://<rover-ip>:8080/`, JPEG off the Pi V4L2 device. Set `publish_image: true` to also publish `/camera/image_raw/compressed` with `frame_id` `camera_optical_frame`. That node publishes no transform. A URDF that uses `camera_pan` and `camera_tilt` from `/joint_states` can attach the optical frame to the gimbal.
 
