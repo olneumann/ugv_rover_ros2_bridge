@@ -92,11 +92,38 @@ fi
 
 export UGV_SERIAL_PORT
 
+write_one_camera() {
+  local file="config/camera-devices.yml" host_dev="$1"
+  cat > "$file" << EOF
+services:
+  camera:
+    devices:
+      - ${host_dev}:/dev/video0
+EOF
+}
+
 write_camera_devices() {
-  # One container path per real video node. Symlinks to the same node are skipped.
-  local file="config/camera-devices.yml" real base
+  # Prefer the node that actually delivers JPEG. /dev/video37 and the other
+  # high numbers on a Pi are the codec and the ISP, not the rover camera.
+  local file="config/camera-devices.yml" chosen reason real base
   local -A seen=()
   local count=0
+  if [[ -n "${UGV_CAMERA_DEVICE:-}" ]]; then
+    chosen="${UGV_CAMERA_DEVICE}"
+  else
+    chosen="$(
+      PYTHONPATH=src/ugv_rover_camera python3 -c 'from ugv_rover_camera.capture import choose_mjpeg_device; print(choose_mjpeg_device())'
+    )"
+  fi
+  if [[ -n "${chosen}" && -e "${chosen}" ]]; then
+    write_one_camera "${chosen}"
+    echo "Camera: ${chosen} -> /dev/video0"
+    return 0
+  fi
+  reason="$(
+    PYTHONPATH=src/ugv_rover_camera python3 -c 'from ugv_rover_camera.capture import choose_mjpeg_device; choose_mjpeg_device(); print(choose_mjpeg_device.last_error)'
+  )"
+  echo "No JPEG camera opened on the host. ${reason}"
   {
     echo "services:"
     echo "  camera:"
@@ -133,9 +160,7 @@ pick_camera() {
   if ! write_camera_devices; then
     return 1
   fi
-  if [[ -z "${UGV_CAMERA_DEVICE:-}" ]]; then
-    UGV_CAMERA_DEVICE="$(awk '/^      - /{print $2; exit}' config/camera-devices.yml | cut -d: -f2)"
-  fi
+  UGV_CAMERA_DEVICE="${UGV_CAMERA_DEVICE:-/dev/video0}"
 }
 
 camera_profile=()
@@ -144,8 +169,6 @@ if [[ "${UGV_CAMERA_ENABLE:-true}" == "false" || "${UGV_CAMERA_ENABLE:-true}" ==
 elif pick_camera; then
   export UGV_CAMERA_DEVICE
   camera_profile=(--profile camera)
-  echo "Camera devices:"
-  awk '/^      - /{print "  " $2}' config/camera-devices.yml
 else
   echo "No V4L2 camera found. The image topic stays off until a device is present."
   echo "Set UGV_CAMERA_DEVICE to the capture node, for example /dev/video0."

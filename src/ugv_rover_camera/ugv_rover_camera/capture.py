@@ -16,6 +16,12 @@ V4L2_MEMORY_MMAP = 1
 V4L2_FIELD_NONE = 1
 # fourcc MJPG, little-endian on the wire.
 V4L2_PIX_FMT_MJPEG = 0x47504A4D
+V4L2_PIX_FMT_JPEG = 0x4745504A
+V4L2_CAP_VIDEO_CAPTURE = 0x00000001
+V4L2_CAP_VIDEO_M2M_MPLANE = 0x00004000
+V4L2_CAP_VIDEO_M2M = 0x00008000
+V4L2_CAP_DEVICE_CAPS = 0x80000000
+_JPEG_FORMATS = ("MJPG", "JPEG")
 
 
 def _ioc(direction, number, size):
@@ -134,6 +140,18 @@ class _StreamParm(ctypes.Structure):
     _fields_ = [("type", ctypes.c_uint32), ("parm", _Union)]
 
 
+class _Capability(ctypes.Structure):
+    _fields_ = [
+        ("driver", ctypes.c_uint8 * 16),
+        ("card", ctypes.c_uint8 * 32),
+        ("bus_info", ctypes.c_uint8 * 32),
+        ("version", ctypes.c_uint32),
+        ("capabilities", ctypes.c_uint32),
+        ("device_caps", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32 * 3),
+    ]
+
+
 class _FmtDesc(ctypes.Structure):
     _fields_ = [
         ("index", ctypes.c_uint32),
@@ -194,6 +212,19 @@ def capture_rate(fps):
     return rate
 
 
+def _cstr(buf):
+    raw = bytes(buf).split(b"\0", 1)[0]
+    return raw.decode("utf-8", "replace")
+
+
+def node_can_capture(capabilities, device_caps):
+    """True for a single-plane camera. Codec and metadata nodes are skipped."""
+    flags = device_caps if capabilities & V4L2_CAP_DEVICE_CAPS else capabilities
+    if flags & (V4L2_CAP_VIDEO_M2M | V4L2_CAP_VIDEO_M2M_MPLANE):
+        return False
+    return bool(flags & V4L2_CAP_VIDEO_CAPTURE)
+
+
 def _fourcc(value):
     raw = int(value).to_bytes(4, "little")
     return "".join(chr(byte) if 32 <= byte < 127 else "?" for byte in raw)
@@ -231,6 +262,46 @@ def _size_order(width, height):
         seen.add(size)
         ordered.append(size)
     return ordered
+
+
+def probe_video(path):
+    """Camera identity, or None when the node is not a capture device."""
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+    except OSError:
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except OSError:
+            return None
+    try:
+        cap = _Capability()
+        try:
+            fcntl.ioctl(fd, VIDIOC_QUERYCAP, cap)
+        except OSError:
+            return None
+        if not node_can_capture(cap.capabilities, cap.device_caps):
+            return None
+        return {
+            "path": path,
+            "card": _cstr(cap.card) or _cstr(cap.driver) or path,
+            "bus": _cstr(cap.bus_info),
+            "formats": _format_names(fd),
+        }
+    finally:
+        os.close(fd)
+
+
+def rank_cameras(infos, preferred=""):
+    """JPEG cameras first, then USB cameras, then the configured path."""
+
+    def key(info):
+        formats = info.get("formats") or []
+        jpeg = any(name in formats for name in _JPEG_FORMATS)
+        usb = "usb" in (info.get("bus") or "").lower()
+        chosen = info.get("path") == preferred
+        return (not jpeg, not usb, not chosen, info.get("path") or "")
+
+    return sorted(infos, key=key)
 
 
 def list_video_devices(dev_dir="/dev"):
@@ -279,8 +350,9 @@ class MjpegCapture:
         fmt.fmt.pix.height = height
         fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_MJPEG
         fmt.fmt.pix.field = V4L2_FIELD_NONE
+        fmt.fmt.pix.sizeimage = max(int(width) * int(height), 65536)
         fcntl.ioctl(self._fd, VIDIOC_S_FMT, fmt)
-        if fmt.fmt.pix.pixelformat != V4L2_PIX_FMT_MJPEG:
+        if fmt.fmt.pix.pixelformat not in (V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_JPEG):
             raise OSError("camera did not accept MJPEG")
         self.width = int(fmt.fmt.pix.width)
         self.height = int(fmt.fmt.pix.height)
@@ -386,4 +458,44 @@ def open_capture(device, width, height, fps):
     return cap
 
 
+def camera_candidates(dev_dir="/dev", preferred=""):
+    """Capture nodes, JPEG and USB first. Codec nodes are left out."""
+    found = []
+    for path in list_video_devices(dev_dir):
+        info = probe_video(path)
+        if info is not None:
+            found.append(info)
+    return rank_cameras(found, preferred)
+
+
+def choose_mjpeg_device(dev_dir="/dev", width=640, height=480, fps=10):
+    """Host path of a camera that accepts JPEG, or "" when none does."""
+    errors = []
+    candidates = camera_candidates(dev_dir)
+    jpeg_first = [
+        info
+        for info in candidates
+        if any(name in (info.get("formats") or []) for name in _JPEG_FORMATS)
+    ]
+    for info in jpeg_first or candidates:
+        cap = open_capture(info["path"], width, height, fps)
+        if cap is not None:
+            cap.release()
+            choose_mjpeg_device.last_error = ""
+            return info["path"]
+        errors.append(f"{info['path']} ({info['card']}): {open_capture.last_error}")
+    if errors:
+        choose_mjpeg_device.last_error = "; ".join(errors)
+    elif candidates:
+        shown = ", ".join(
+            f"{info['path']} ({info['card']}: {' '.join(info['formats']) or 'no formats'})"
+            for info in candidates
+        )
+        choose_mjpeg_device.last_error = f"no JPEG camera among {shown}"
+    else:
+        choose_mjpeg_device.last_error = "no V4L2 camera"
+    return ""
+
+
 open_capture.last_error = ""
+choose_mjpeg_device.last_error = ""

@@ -14,7 +14,12 @@ from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 
-from ugv_rover_camera.capture import FrameSlot, capture_rate, list_video_devices, open_capture
+from ugv_rover_camera.capture import (
+    FrameSlot,
+    camera_candidates,
+    capture_rate,
+    open_capture,
+)
 from ugv_rover_camera.page import CameraPage
 
 IMAGE_QOS = QoSProfile(
@@ -131,21 +136,31 @@ class UgvCamera(Node):
                 self._sleep(remaining)
 
     def _open_any(self):
-        """The configured device, then any other ``/dev/videoN`` that accepts MJPEG."""
-        devices = [self._device]
-        for device in list_video_devices():
-            if device not in devices:
-                devices.append(device)
-        last = ""
-        for device in devices:
-            cap = open_capture(device, self._width, self._height, self._rate)
+        """A capture node that accepts JPEG. Codec nodes such as /dev/video37 are skipped."""
+        candidates = camera_candidates(preferred=self._device)
+        jpeg = [
+            info
+            for info in candidates
+            if any(name in (info.get("formats") or []) for name in ("MJPG", "JPEG"))
+        ]
+        errors = []
+        for info in jpeg or candidates:
+            cap = open_capture(info["path"], self._width, self._height, self._rate)
             if cap is not None:
-                if device != self._device:
-                    self.get_logger().info(f"camera using {device}")
-                    self._device = device
+                if info["path"] != self._device:
+                    self.get_logger().info(f"camera using {info['path']} ({info['card']})")
+                self._device = info["path"]
                 return cap
-            last = open_capture.last_error or f"{device}: open failed"
-        open_capture.last_error = last
+            errors.append(f"{info['path']} ({info['card']}): {open_capture.last_error}")
+        if errors:
+            open_capture.last_error = "; ".join(errors)
+        elif candidates:
+            shown = ", ".join(
+                f"{info['path']} ({info['card']})" for info in candidates
+            )
+            open_capture.last_error = f"no JPEG camera among {shown}"
+        else:
+            open_capture.last_error = "no V4L2 camera"
         return None
 
     def _publish(self):
