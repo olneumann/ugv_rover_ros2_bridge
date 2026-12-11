@@ -4,7 +4,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Person follow. OpenCV's HOG detector is the one that ships with this image.
+# Person follow. python3-opencv runs the MobileNet-SSD files in the package.
+# HOG is the fallback when those files are absent.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         python3-opencv \

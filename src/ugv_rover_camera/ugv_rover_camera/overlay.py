@@ -61,9 +61,30 @@ def boxes_overlay(shape, annotation):
         w = max(1, int(person["w"] * sx))
         h = max(1, int(person["h"] * sy))
         mine = person.get("id") == locked
-        color = (40, 220, 80) if mine else (180, 180, 180)
-        _rect(image, x, y, w, h, color, 3 if mine else 1)
+        color = (0, 255, 0) if mine else (0, 220, 255)
+        _rect(image, x, y, w, h, color, 3 if mine else 2)
+        _label(image, x, y, _caption(person), color)
     return image
+
+
+def _caption(person):
+    distance = person.get("distance_m")
+    if isinstance(distance, (int, float)):
+        return f"{float(distance):.1f}m"
+    return ""
+
+
+def _label(image, x, y, text, color):
+    if not text:
+        return
+    try:
+        import cv2
+    except ImportError:
+        return
+    origin = (max(0, x), max(16, y - 6))
+    cv2.putText(
+        image, text, origin, cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA
+    )
 
 
 def _rect(image, x, y, w, h, color, thickness):

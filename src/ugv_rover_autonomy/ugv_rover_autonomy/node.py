@@ -38,6 +38,8 @@ class FollowNode(Node):
         self._boxes = []
         self._size = (0, 0)
         self._seen = 0.0
+        self._error = ""
+        self._have_frame = False
         self._lit = False
         self._halted = False
         self._state = ""
@@ -53,7 +55,7 @@ class FollowNode(Node):
         self.get_logger().info(
             "follow target "
             f"{self._config.target_m:.2f} m, lock {self._config.follow_period_sec:.0f} s, "
-            "waiting for the camera"
+            f"detector {self._detector.backend}, waiting for the camera"
         )
 
     def _on_image(self, msg):
@@ -61,7 +63,7 @@ class FollowNode(Node):
             self._jpeg = bytes(msg.data)
 
     def _detect_loop(self):
-        """HOG can take longer than the wheel timeout. Detection stays off the publish timer."""
+        """Detection can take longer than the wheel timeout, so it stays off the timer."""
         while not self._halted:
             with self._lock:
                 jpeg = self._jpeg
@@ -73,11 +75,18 @@ class FollowNode(Node):
             if frame is None:
                 continue
             height, width = frame.shape[:2]
-            boxes = self._detector.detect(frame)
+            try:
+                boxes = self._detector.detect(frame)
+            except Exception as exc:
+                with self._lock:
+                    self._error = f"{type(exc).__name__}: {exc}"
+                time.sleep(0.2)
+                continue
             with self._lock:
                 self._boxes = boxes
                 self._size = (width, height)
                 self._seen = time.monotonic()
+                self._error = ""
 
     def _tick(self):
         if self._halted:
@@ -87,6 +96,15 @@ class FollowNode(Node):
             boxes = list(self._boxes)
             size = self._size
             seen = self._seen
+            error = self._error
+        if error:
+            self.get_logger().warning(
+                f"person detector: {error}",
+                throttle_duration_sec=5.0,
+            )
+        if size[0] and not self._have_frame:
+            self._have_frame = True
+            self.get_logger().info(f"camera {size[0]}x{size[1]}")
         if seen and now - seen > 1.0:
             boxes = []
         result = self._follower.step(boxes, size[0] or 640, size[1] or 480, now)
