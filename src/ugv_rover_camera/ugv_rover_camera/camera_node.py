@@ -14,8 +14,9 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 
 from ugv_rover_camera.capture import FrameSlot, capture_rate
-from ugv_rover_camera.opencv_cam import encode_jpeg, open_opencv_camera
+from ugv_rover_camera.opencv_cam import encode_jpeg, open_opencv_camera, scale_frame
 from ugv_rover_camera.overlay import Overlay, composite
+from ugv_rover_camera.pace import StreamPace, wifi_signal_dbm
 from ugv_rover_camera.page import CameraPage
 
 IMAGE_QOS = QoSProfile(
@@ -33,6 +34,10 @@ class UgvCamera(Node):
         self._rate = capture_rate(self.get_parameter("fps").value)
         self._period = 1.0 / self._rate
         self._quality = max(1, min(100, int(self.get_parameter("jpeg_quality").value)))
+        self._pace = StreamPace(self._rate, self._quality, self._width, self._height)
+        self._stream = None
+        self._signal_at = 0.0
+        self._signal_dbm = None
         self._frame_id = str(self.get_parameter("frame_id").value)
         self._topic = str(self.get_parameter("image_topic").value)
         self._publish_image = bool(self.get_parameter("publish_image").value)
@@ -50,7 +55,12 @@ class UgvCamera(Node):
             port = int(self.get_parameter("page_port").value)
             if port < 1 or port > 65535:
                 raise RuntimeError("page_port must be from 1 to 65535")
-            self._page = CameraPage(port, str(self.get_parameter("page_host").value))
+            self._page = CameraPage(
+                port,
+                str(self.get_parameter("page_host").value),
+                on_mode=self._on_track_mode,
+                pace=self._pace,
+            )
             self._page.start(lambda text: self.get_logger().info(text))
         self._thread = threading.Thread(target=self._capture_loop, name="ugv_camera", daemon=False)
         self._thread.start()
@@ -94,12 +104,15 @@ class UgvCamera(Node):
                 self.get_logger().info(
                     f"camera open on {self._device} {self._cap.width}x{self._cap.height}"
                 )
+            choice = self._choose_stream()
+            period = 1.0 / choice[0]
             started = time.monotonic()
             try:
                 frame = self._cap.read()
-                payload = None if frame is None else encode_jpeg(
-                    composite(frame, self._overlay.get()), self._quality
-                )
+                image = None if frame is None else composite(frame, self._overlay.get())
+                if image is not None:
+                    image = scale_frame(image, choice[2], choice[3])
+                payload = None if image is None else encode_jpeg(image, choice[1])
             except Exception as exc:
                 self.get_logger().warning(
                     f"camera read failed: {exc}",
@@ -124,7 +137,7 @@ class UgvCamera(Node):
                         self._announced = True
                         where = self._page.url if self._page is not None and self._page.url else "the rover page"
                         self.get_logger().info(f"camera page {where}, {len(payload)} byte jpeg")
-                    remaining = self._period - (time.monotonic() - started)
+                    remaining = period - (time.monotonic() - started)
                     if remaining > 0.0:
                         self._sleep(remaining)
                     continue
@@ -134,9 +147,29 @@ class UgvCamera(Node):
                         f"publishing {self._topic} jpeg, {len(payload)} bytes, "
                         f"frame {self._frame_id}"
                     )
-            remaining = self._period - (time.monotonic() - started)
+            remaining = period - (time.monotonic() - started)
             if remaining > 0.0:
                 self._sleep(remaining)
+
+    def _choose_stream(self):
+        choice = self._pace.decide(self._signal())
+        if self._stream is not None and choice != self._stream:
+            self.get_logger().info(
+                f"camera stream {choice[2]}x{choice[3]} q{choice[1]} at {choice[0]} fps"
+            )
+        self._stream = choice
+        return choice
+
+    def _signal(self):
+        now = time.monotonic()
+        if now - self._signal_at < 0.5:
+            return self._signal_dbm
+        self._signal_at = now
+        self._signal_dbm = wifi_signal_dbm()
+        return self._signal_dbm
+
+    def _on_track_mode(self, state):
+        self.get_logger().info(f"tracking mode {state['label']}: {state['detail']}")
 
     def set_overlay(self, image):
         """Replace the boxes drawn on the picture. None clears them.

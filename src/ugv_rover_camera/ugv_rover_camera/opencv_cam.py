@@ -91,6 +91,18 @@ def open_opencv_camera(preferred, width, height, fps):
     return None, "camera did not open"
 
 
+def scale_frame(frame, width, height):
+    """Shrink a BGR frame. The same size comes back unchanged."""
+    import cv2
+
+    height_now, width_now = frame.shape[:2]
+    width = int(width)
+    height = int(height)
+    if width_now == width and height_now == height:
+        return frame
+    return cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+
+
 def encode_jpeg(frame, quality=80):
     import cv2
 

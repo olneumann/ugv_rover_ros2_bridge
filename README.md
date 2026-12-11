@@ -123,7 +123,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
 bash scripts/ros2.sh topic echo /joint_states
 ```
 
-The camera container serves the picture on this Pi at `http://<rover-ip>:8080/`. Join the rover access point and open that page. OpenCV reads the camera and paints an overlay on it, the same way `ugv_rpi` `cv_ctrl` does, so face and object boxes can be drawn there later. `scripts/up.sh` prints the URL from the access-point address. The default request is 640×480 at 10 Hz. The JPEG stays on the rover. `publish_image: true` in `src/ugv_rover_camera/config/camera.yaml` also publishes `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`, `frame_id` `camera_optical_frame`). The camera log prints the page URL once a frame arrives. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
+The camera container serves the picture on this Pi at `http://<rover-ip>:8080/`. Join the rover access point and open that page. OpenCV reads the camera and paints an overlay on it, the same way `ugv_rpi` `cv_ctrl` does, so face and object boxes can be drawn there later. `scripts/up.sh` prints the URL from the access-point address. The camera opens at 640×480, 30 Hz, JPEG quality 40. A slow viewer, or a radio at about −75 dBm or worse, steps that down: 15, 10, then 5 Hz, then quality 25 and 15, then 480×360 and 320×240. A quick link steps back up. The camera log prints the page URL once a frame arrives, and again when the step changes. `publish_image: true` in `src/ugv_rover_camera/config/camera.yaml` also publishes `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`, `frame_id` `camera_optical_frame`), which the teleop computer serves on the building Wi-Fi. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
 
 ```bash
 UGV_CAMERA_DEVICE=/dev/video0 bash scripts/up.sh
@@ -195,7 +195,7 @@ The bridge also sends the Pi's IPv4 as `{"T":32,"ip":"192.168.1.42","iface":"wla
 | `/lights` `std_msgs/UInt8` | Pi to ESP | `T:132` IO4, the rover bottom lights. PWM 0..255. IO5 stays as it was |
 | `/camera_light` `std_msgs/UInt8` | Pi to ESP | `T:132` IO5, the camera light. PWM 0..255. IO4 stays as it was |
 
-Pan and tilt angles stay in `/joint_states`. The picture is the page on this Pi, `http://<rover-ip>:8080/`, JPEG off the Pi V4L2 device. Set `publish_image: true` to also publish `/camera/image_raw/compressed` with `frame_id` `camera_optical_frame`. That node publishes no transform. A URDF that uses `camera_pan` and `camera_tilt` from `/joint_states` can attach the optical frame to the gimbal.
+Pan and tilt angles stay in `/joint_states`. The picture is the page on this Pi, `http://<rover-ip>:8080/`, JPEG off the Pi V4L2 device. `publish_image: true` also publishes `/camera/image_raw/compressed` with `frame_id` `camera_optical_frame`. That node publishes no transform. A URDF that uses `camera_pan` and `camera_tilt` from `/joint_states` can attach the optical frame to the gimbal.
 
 IMU axes are the raw chip axes in `base_link`. With `module: 1` the firmware replaces `ax`, `ay`, and `az` with the arm position, so the bridge marks linear acceleration unknown.
 

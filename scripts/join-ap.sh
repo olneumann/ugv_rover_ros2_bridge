@@ -96,6 +96,24 @@ pick_iface() {
   return 1
 }
 
+raise_txpower() {
+  local iface="$1"
+  if ! command -v iw >/dev/null 2>&1; then
+    echo "iw is not installed, so the transmit power on ${iface} was left as it is."
+    return 0
+  fi
+  local before after mbm
+  before="$(iw dev "$iface" info 2>/dev/null | awk '/txpower/ {print $2; exit}')"
+  for mbm in 3100 3000 2700 2300; do
+    if as_root iw dev "$iface" set txpower fixed "$mbm" >/dev/null 2>&1; then
+      after="$(iw dev "$iface" info 2>/dev/null | awk '/txpower/ {print $2; exit}')"
+      echo "Transmit power on ${iface}: ${before:-unknown} dBm before, ${after:-unknown} dBm now."
+      return 0
+    fi
+  done
+  echo "Transmit power on ${iface} stayed at ${before:-unknown} dBm. The driver rejected a higher setting."
+}
+
 set_country() {
   local current
   current="$(cat /sys/module/cfg80211/parameters/ieee80211_regdom 2>/dev/null || echo unset)"
@@ -168,6 +186,7 @@ cmd_up() {
   if ! addr="$(wait_for_address "$iface")"; then
     exit 1
   fi
+  raise_txpower "$iface"
   echo "Connected to ${AP_SSID} at ${addr}."
   ip -4 route show dev "$iface" | sed 's/^/  /'
   echo "ROS_DOMAIN_ID ${ROS_DOMAIN_ID}. The bridge starts on boot. To start it now: bash scripts/up.sh"

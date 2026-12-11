@@ -9,14 +9,17 @@ ugv_camera:
     width: 640
     height: 480
     # Clamped to 1..60. 30 is the usual USB MJPEG rate at 640x480.
-    # jpeg_quality is 1..100. Lower encodes and sends faster. The Waveshare
-    # page uses 20. The browser follows the stream as frames arrive.
+    # jpeg_quality is 1..100. These three are the top of the ladder. A slow
+    # viewer, or a rover radio at -75 dBm or worse, steps the rate to 15, 10,
+    # then 5, then the quality to 25 and 15, then the size to 75% and 50%.
+    # The camera stays at this size. A quick link steps back up.
     fps: 30.0
     jpeg_quality: 40
     # The page is on this Pi. Join the rover access point and open the URL
     # the node logs, http://<rover-ip>:8080/. Empty page_host listens on
-    # every interface. publish_image also puts the JPEG on the ROS graph.
+    # every interface. publish_image also puts the JPEG on the ROS graph,
+    # which the teleop computer serves on the building Wi-Fi.
     page_enable: true
     page_host: ""
     page_port: 8080
-    publish_image: false
+    publish_image: true
