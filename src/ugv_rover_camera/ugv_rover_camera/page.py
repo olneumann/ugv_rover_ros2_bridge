@@ -116,44 +116,58 @@ PAGE = """<!DOCTYPE html>
     border-radius: 26px; background: transparent; }
   #note { position: absolute; left: 14px; bottom: 14px; margin: 0; max-width: min(420px, 78%);
     background: #fff; color: #1c1f26; border-radius: 16px; padding: 10px 14px;
-    font-size: 13px; font-weight: 650; line-height: 1.35;
+    font-size: 13px; font-weight: 600; line-height: 1.35;
     box-shadow: 0 10px 24px rgba(28, 39, 68, 0.12); }
   #note:empty { display: none; }
-  .modes { width: 420px; overflow: auto; padding: 2px 8px 2px 2px; }
-  .modes-title { margin: 2px 4px 12px; font-size: 13px; font-weight: 650;
-    letter-spacing: 0.08em; text-transform: uppercase; color: #9aa3b2; }
+  .modes { width: 420px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .modes-title { margin: 2px 6px 12px; font-size: 15px; font-weight: 600;
+    letter-spacing: -0.02em; color: #8b93a3; flex: none; }
+  .mode-list { flex: 1; min-height: 120px; overflow: auto; padding: 2px 12px 8px 6px; }
   .modes section, .detail {
-    background: #fff; border: 1px solid #eef0f4; border-radius: 22px;
-    box-shadow: 0 10px 28px rgba(28, 39, 68, 0.06); padding: 14px 14px 12px;
+    background: #fff; border: 1px solid rgba(28, 39, 68, 0.06); border-radius: 22px;
+    box-shadow: 0 10px 28px rgba(28, 39, 68, 0.07); padding: 14px 14px 12px;
     margin: 0 0 12px;
   }
-  .modes h2 { margin: 0 0 10px; font-size: 15px; font-weight: 650; text-align: left;
+  .modes h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; text-align: left;
     color: #1c1f26; letter-spacing: -0.02em; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
   button.mode { height: 38px; padding: 0 16px; background: #f2f4f7; border: 0;
     border-radius: 999px; color: #5c6572; cursor: pointer; font: inherit;
-    font-size: 14px; font-weight: 650; }
+    font-size: 14px; font-weight: 600; }
   button.mode:hover { background: #e6e9ef; color: #1c1f26; }
   button.mode:focus-visible { outline: 2px solid #2f6dff; outline-offset: 2px; }
   button.mode.active { background: #2f6dff; color: #fff; cursor: default;
     box-shadow: 0 8px 16px rgba(47, 109, 255, 0.28); }
   button.mode.active:hover { background: #2a62f0; color: #fff; }
-  .detail { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 0; }
+  .detail { display: flex; gap: 12px; align-items: flex-start; flex: none;
+    margin: 8px 8px 0 4px; max-height: 46%; overflow: auto; }
   .detail-mark { width: 36px; height: 36px; border-radius: 50%; flex: none;
-    background: #2f6dff; box-shadow: 0 6px 14px rgba(47, 109, 255, 0.28); }
-  #mode-note { margin: 0; line-height: 1.4; font-size: 14px; font-weight: 650; color: #1c1f26; }
-  #track-state { margin: 8px 0 0; line-height: 1.4; font-size: 14px; font-weight: 650; color: #1c1f26; }
+    display: grid; place-items: center; background: #2f6dff;
+    box-shadow: 0 6px 14px rgba(47, 109, 255, 0.28); }
+  .detail-mark svg { display: block; }
+  #mode-note { margin: 0; line-height: 1.4; font-size: 14px; font-weight: 600; color: #1c1f26; }
+  #track-state { margin: 8px 0 0; line-height: 1.4; font-size: 14px; font-weight: 600; color: #1c1f26; }
+  #track-state:empty { display: none; }
   #mode-foot { margin: 6px 0 0; line-height: 1.4; font-size: 13px; font-weight: 500; color: #8b93a3; }
   .run { margin-top: 12px; }
-  .modes::-webkit-scrollbar { width: 8px; }
-  .modes::-webkit-scrollbar-thumb { background: #e1e4ea; border-radius: 99px; }
+  #track-start { background: #2f6dff; color: #fff; cursor: pointer;
+    box-shadow: 0 8px 16px rgba(47, 109, 255, 0.28); }
+  #track-start:hover { background: #2a62f0; color: #fff; }
+  #track-start.active { box-shadow: 0 0 0 3px rgba(47, 109, 255, 0.22), 0 8px 16px rgba(47, 109, 255, 0.28); }
+  .mode-list::-webkit-scrollbar, .detail::-webkit-scrollbar { width: 8px; }
+  .mode-list::-webkit-scrollbar-thumb, .detail::-webkit-scrollbar-thumb {
+    background: #e1e4ea; border-radius: 99px; }
   @media (max-width: 860px) {
     body { overflow: auto; }
     .shell { height: auto; min-height: calc(100% - 24px); margin: 12px; }
     .heading h1 { font-size: 28px; }
     main { flex-direction: column; }
-    .camera { min-height: 52vh; }
-    .modes { width: auto; overflow: visible; }
+    .camera { min-height: 0; }
+    .stage { flex: none; }
+    .camera img { height: auto; max-height: 52vh; }
+    .modes { width: auto; overflow: visible; display: block; }
+    .mode-list { overflow: visible; min-height: 0; }
+    .detail { max-height: none; overflow: visible; }
   }
 </style>
 </head>
@@ -175,9 +189,11 @@ PAGE = """<!DOCTYPE html>
 </section>
 <section class="panel modes">
 <p class="modes-title">Tracking</p>
+<div class="mode-list">
 <!--MODES-->
+</div>
 <div class="detail">
-<span class="detail-mark" aria-hidden="true"></span>
+<span class="detail-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="3" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#fff" stroke-width="1.6"/></svg></span>
 <div>
 <p id="mode-note"><!--MODE_NOTE--></p>
 <div class="row run">

@@ -1,0 +1,18 @@
+FROM ros:jazzy-ros-base
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# Person follow. OpenCV's HOG detector is the one that ships with this image.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        python3-opencv \
+        python3-numpy \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY src/ugv_rover_autonomy/ugv_rover_autonomy /opt/ugv_rover_autonomy/ugv_rover_autonomy
+COPY docker/autonomy-entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+ENTRYPOINT ["/entrypoint.sh"]

@@ -237,11 +237,8 @@ if [[ ${#camera_profile[@]} -gt 0 ]]; then
   fi
 fi
 build_autonomy() {
-  local root dir
-  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  dir="${root}/../ugv_rover_autonomy"
-  if [[ ! -f "${dir}/Dockerfile" ]]; then
-    echo "Autonomy: no Dockerfile at ${dir}. The follow container is not built."
+  if [[ ! -f Dockerfile.autonomy ]]; then
+    echo "Autonomy: Dockerfile.autonomy is missing. The follow container is not built."
     return
   fi
   if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_autonomy:jazzy >/dev/null 2>&1; then
@@ -249,7 +246,7 @@ build_autonomy() {
     return
   fi
   echo "Building ugv_rover_autonomy:jazzy. It stays stopped until Start on the camera page."
-  docker build -t ugv_rover_autonomy:jazzy "${dir}"
+  docker build -f Dockerfile.autonomy -t ugv_rover_autonomy:jazzy .
 }
 
 build_autonomy
