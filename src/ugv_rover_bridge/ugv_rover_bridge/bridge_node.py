@@ -13,12 +13,13 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState, Imu, JointState, MagneticField
-from std_msgs.msg import Bool, UInt8
+from std_msgs.msg import Bool, String, UInt8
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
 import serial
 
+from ugv_rover_bridge.clip import ClipPlayer
 from ugv_rover_bridge.protocol import (
     KNOWN_JOINTS,
     ODOM_JUMP_M,
@@ -164,6 +165,10 @@ class UgvBridge(Node):
             self._on_camera_light,
             STATE_QOS,
         )
+        self._clip = ClipPlayer(str(self.get_parameter("light_sound").value))
+        self.create_subscription(
+            String, self.get_parameter("sound_topic").value, self._on_sound, STATE_QOS
+        )
         self.create_subscription(
             Bool,
             self.get_parameter("so101_torque_topic").value,
@@ -204,6 +209,8 @@ class UgvBridge(Node):
             ("joint_goals_topic", "/joint_goals"),
             ("lights_topic", "/lights"),
             ("camera_light_topic", "/camera_light"),
+            ("sound_topic", "/sound"),
+            ("light_sound", "/opt/ugv_sounds/rover_detected.mp3"),
             ("so101_torque_topic", "/so101_torque"),
             ("gimbal_torque_topic", "/gimbal_torque"),
         )
@@ -531,6 +538,23 @@ class UgvBridge(Node):
         """Camera light, ESP IO5. The bottom lights on IO4 stay as they were."""
         self._camera_light = min(255, max(0, int(msg.data)))
         self._send(led_command(self._bottom_light, self._camera_light))
+
+    def _on_sound(self, msg):
+        """The light toggle. Brightness steps do not publish this."""
+        try:
+            played = self._clip.play(msg.data)
+        except Exception as exc:
+            self.get_logger().warning(
+                f"light sound failed: {exc}",
+                throttle_duration_sec=10.0,
+            )
+            return
+        if played or str(msg.data) != "rover_detected":
+            return
+        self.get_logger().warning(
+            f"light sound missing: {self._clip.path}",
+            throttle_duration_sec=10.0,
+        )
 
     def _on_so101_torque(self, msg):
         """Hold or release the SO-101. A false stays off through later goals."""

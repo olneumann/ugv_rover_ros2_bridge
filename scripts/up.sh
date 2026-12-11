@@ -198,6 +198,19 @@ if pgrep -f 'ugv_rpi/app.py' >/dev/null 2>&1; then
 fi
 
 echo "ESP UART: ${UGV_SERIAL_PORT} -> /dev/ugv in the container"
+compose_files=(-f docker-compose.yml)
+if [[ -d /dev/snd ]]; then
+  cat > config/sound-devices.yml << 'EOF'
+services:
+  bridge:
+    devices:
+      - /dev/snd:/dev/snd
+EOF
+  compose_files+=(-f config/sound-devices.yml)
+  echo "Speakers: /dev/snd. A light toggle plays rover_detected.mp3."
+else
+  echo "No /dev/snd. The light toggle still switches the lamps, without the clip."
+fi
 bridge_args=(up -d)
 if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_bridge:jazzy >/dev/null 2>&1; then
   bridge_args+=(--no-build --force-recreate)
@@ -205,7 +218,7 @@ if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_bridge:jazzy >/d
 else
   bridge_args+=(--build)
 fi
-docker compose "${bridge_args[@]}" bridge
+docker compose "${compose_files[@]}" "${bridge_args[@]}" bridge
 
 if [[ ${#camera_profile[@]} -gt 0 ]]; then
   # The camera image carries OpenCV, so the page can draw the same overlay as ugv_rpi.

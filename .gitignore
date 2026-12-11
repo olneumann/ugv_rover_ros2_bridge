@@ -6,3 +6,4 @@ build/
 install/
 log/
 config/camera-devices.yml
+config/sound-devices.yml

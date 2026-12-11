@@ -1,13 +1,17 @@
-"""Play the clip for one follow event. Replace the mp3 files in sounds/."""
+"""Play one clip. Replace the mp3 files in sounds/.
+
+Follow uses person_detected, person_running, and person_lost. The light
+toggle buttons use rover_detected, played by the bridge.
+"""
 
 import os
 import subprocess
 
-# person_detected.mp3, person_running.mp3, person_lost.mp3
 CUES = {
     "person_detected": "person_detected.mp3",
     "person_running": "person_running.mp3",
     "person_lost": "person_lost.mp3",
+    "rover_detected": "rover_detected.mp3",
 }
 
 

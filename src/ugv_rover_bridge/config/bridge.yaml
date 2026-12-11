@@ -64,6 +64,9 @@ ugv_bridge:
     lights_topic: /lights
     # Camera light, ESP IO5. A message for one channel leaves the other as it was.
     camera_light_topic: /camera_light
+    # std_msgs/String from the light toggle. rover_detected plays light_sound.
+    sound_topic: /sound
+    light_sound: /opt/ugv_sounds/rover_detected.mp3
     # std_msgs/Bool. true holds the servos, false releases them.
     # A false also drops later joint goals for that group.
     so101_torque_topic: /so101_torque

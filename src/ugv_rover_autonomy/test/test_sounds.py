@@ -31,9 +31,10 @@ def test_each_follow_cue_executes_its_mp3(tmp_path=None):
         assert player.play("person_detected").endswith("person_detected.mp3")
         assert player.play("person_running").endswith("person_running.mp3")
         assert player.play("person_lost").endswith("person_lost.mp3")
+        assert player.play("rover_detected").endswith("rover_detected.mp3")
         assert player.play(None) is None
         assert player.play("other") is None
-        assert len(started) == 3
+        assert len(started) == 4
 
 
 def test_a_new_clip_stops_the_one_still_playing():
