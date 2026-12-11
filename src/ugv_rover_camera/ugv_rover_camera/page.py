@@ -13,9 +13,21 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote_plus, urlsplit
 
+from ugv_rover_camera.docker_ctl import DockerCtl
+
 # Same groups as the Waveshare page, plus the ugv_vision trackers.
 # id, button label, one line under the buttons.
 MODES = (
+    (
+        "Follow",
+        (
+            (
+                "follow",
+                "Person",
+                "Keep about 1 m from one person. Start runs that container on the rover.",
+            ),
+        ),
+    ),
     (
         "Simple Detection Type",
         (
@@ -71,54 +83,119 @@ PAGE = """<!DOCTYPE html>
 <title>UGV camera</title>
 <style>
   html, body { height: 100%; }
-  body { margin: 0; background: #1e1e20; color: #d8d8d8; font-family: sans-serif; }
-  main { display: flex; gap: 12px; height: 100%; box-sizing: border-box; padding: 12px; }
-  .panel { border: 1px solid rgba(202, 213, 255, 0.1); border-radius: 10px;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3); box-sizing: border-box; }
-  .camera { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px; }
-  h1 { margin: 0 0 10px; font-size: 1.1rem; font-weight: 600; color: #4ff5c0; }
-  .camera img { flex: 1; min-height: 0; width: 100%; object-fit: contain;
-    background: #000; border-radius: 4px; }
-  #note { margin: 8px 0 0; }
+  body {
+    margin: 0; background: #e4e7ee; color: #1c1f26;
+    font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    height: calc(100% - 28px); margin: 14px; box-sizing: border-box;
+    background: #fff; border-radius: 28px; padding: 20px 22px 18px;
+    box-shadow: 0 18px 50px rgba(28, 39, 68, 0.08);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700;
+    font-size: 15px; letter-spacing: -0.02em; }
+  .mark { width: 34px; height: 34px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 32% 30%, #8eb4ff, #2f6dff 58%, #1d4ed8);
+    box-shadow: 0 6px 14px rgba(47, 109, 255, 0.32); position: relative; }
+  .mark::after { content: ""; position: absolute; inset: 10px; border-radius: 50%;
+    border: 2px solid #fff; }
+  .heading { margin: 16px 0 14px; }
+  .heading h1 { margin: 0; font-size: 32px; line-height: 1.05; font-weight: 700;
+    letter-spacing: -0.04em; }
+  .heading p { margin: 2px 0 0; font-size: 18px; font-weight: 500; color: #9aa3b2;
+    letter-spacing: -0.02em; }
+  main { display: flex; gap: 20px; flex: 1; min-height: 0; }
+  .panel { box-sizing: border-box; }
+  .camera { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .stage { position: relative; flex: 1; min-height: 0; border-radius: 26px;
+    background: radial-gradient(ellipse at 50% 58%, #f8fafc 0%, #e8edf4 72%); }
+  .camera img { display: block; width: 100%; height: 100%; object-fit: contain;
+    border-radius: 26px; background: transparent; }
+  #note { position: absolute; left: 14px; bottom: 14px; margin: 0; max-width: min(420px, 78%);
+    background: #fff; color: #1c1f26; border-radius: 16px; padding: 10px 14px;
+    font-size: 13px; font-weight: 650; line-height: 1.35;
+    box-shadow: 0 10px 24px rgba(28, 39, 68, 0.12); }
   #note:empty { display: none; }
-  .modes { width: 480px; overflow: auto; padding: 12px 16px 16px; }
-  .modes h2 { margin: 18px 0 8px; font-size: 0.95rem; font-weight: 400;
-    text-align: center; opacity: 0.55; }
-  .modes section:first-of-type h2 { margin-top: 4px; }
-  .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  button.mode { width: 138px; height: 48px; padding: 0 8px; background: transparent;
-    border: 1px solid rgba(202, 213, 255, 0.1); border-radius: 3px; color: #d8d8d8;
-    cursor: pointer; font: inherit; }
-  button.mode:hover { border-color: rgba(202, 213, 255, 0.3); }
-  button.mode.active { color: #4ff5c0; cursor: default;
-    border-color: rgba(202, 213, 255, 0.15);
-    background-image: linear-gradient(to bottom right, rgba(202, 213, 255, 0.15), rgba(202, 213, 255, 0.05)); }
-  #mode-note { margin: 16px 0 0; line-height: 1.4; color: #4ff5c0; }
-  #mode-foot { margin: 8px 0 0; line-height: 1.4; opacity: 0.7; }
+  .modes { width: 420px; overflow: auto; padding: 2px 8px 2px 2px; }
+  .modes-title { margin: 2px 4px 12px; font-size: 13px; font-weight: 650;
+    letter-spacing: 0.08em; text-transform: uppercase; color: #9aa3b2; }
+  .modes section, .detail {
+    background: #fff; border: 1px solid #eef0f4; border-radius: 22px;
+    box-shadow: 0 10px 28px rgba(28, 39, 68, 0.06); padding: 14px 14px 12px;
+    margin: 0 0 12px;
+  }
+  .modes h2 { margin: 0 0 10px; font-size: 15px; font-weight: 650; text-align: left;
+    color: #1c1f26; letter-spacing: -0.02em; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button.mode { height: 38px; padding: 0 16px; background: #f2f4f7; border: 0;
+    border-radius: 999px; color: #5c6572; cursor: pointer; font: inherit;
+    font-size: 14px; font-weight: 650; }
+  button.mode:hover { background: #e6e9ef; color: #1c1f26; }
+  button.mode:focus-visible { outline: 2px solid #2f6dff; outline-offset: 2px; }
+  button.mode.active { background: #2f6dff; color: #fff; cursor: default;
+    box-shadow: 0 8px 16px rgba(47, 109, 255, 0.28); }
+  button.mode.active:hover { background: #2a62f0; color: #fff; }
+  .detail { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 0; }
+  .detail-mark { width: 36px; height: 36px; border-radius: 50%; flex: none;
+    background: #2f6dff; box-shadow: 0 6px 14px rgba(47, 109, 255, 0.28); }
+  #mode-note { margin: 0; line-height: 1.4; font-size: 14px; font-weight: 650; color: #1c1f26; }
+  #track-state { margin: 8px 0 0; line-height: 1.4; font-size: 14px; font-weight: 650; color: #1c1f26; }
+  #mode-foot { margin: 6px 0 0; line-height: 1.4; font-size: 13px; font-weight: 500; color: #8b93a3; }
+  .run { margin-top: 12px; }
+  .modes::-webkit-scrollbar { width: 8px; }
+  .modes::-webkit-scrollbar-thumb { background: #e1e4ea; border-radius: 99px; }
   @media (max-width: 860px) {
-    main { flex-direction: column; height: auto; min-height: 100%; }
-    .camera { min-height: 60vh; }
-    .modes { width: auto; }
+    body { overflow: auto; }
+    .shell { height: auto; min-height: calc(100% - 24px); margin: 12px; }
+    .heading h1 { font-size: 28px; }
+    main { flex-direction: column; }
+    .camera { min-height: 52vh; }
+    .modes { width: auto; overflow: visible; }
   }
 </style>
 </head>
 <body>
+<div class="shell">
+<header class="top">
+<div class="brand"><span class="mark" aria-hidden="true"></span><span>Rover</span></div>
+</header>
+<div class="heading">
+<h1>Camera</h1>
+<p>Live picture</p>
+</div>
 <main>
 <section class="panel camera">
-<h1>Camera</h1>
+<div class="stage">
 <img id="view" src="/stream.mjpeg" alt="waiting for the camera">
 <p id="note"></p>
+</div>
 </section>
 <section class="panel modes">
-<h1>Tracking</h1>
+<p class="modes-title">Tracking</p>
 <!--MODES-->
+<div class="detail">
+<span class="detail-mark" aria-hidden="true"></span>
+<div>
 <p id="mode-note"><!--MODE_NOTE--></p>
-<p id="mode-foot">The choice stays on the rover. The picture is still the camera until that tracker draws on it.</p>
+<div class="row run">
+<button type="button" id="track-start" class="mode">Start</button>
+<button type="button" id="track-stop" class="mode">Stop</button>
+</div>
+<p id="track-state"></p>
+<p id="mode-foot">Start runs the follow container on the rover. It stays stopped until then. Stop ends it. One person is kept for 12 s when several are in view. Someone running at the rover makes it turn around and flash the lights.</p>
+</div>
+</div>
 </section>
 </main>
+</div>
 <script>
 const note = document.getElementById("note");
 const modeNote = document.getElementById("mode-note");
+const trackState = document.getElementById("track-state");
+const startButton = document.getElementById("track-start");
 const buttons = document.querySelectorAll("button[data-mode]");
 
 function showMode(state) {
@@ -165,10 +242,46 @@ buttons.forEach((button) => {
   });
 });
 
+function showTrack(state) {
+  startButton.classList.toggle("active", !!state.running);
+  trackState.textContent = state.detail || (state.running ? "following on this rover" : "stopped");
+}
+
+async function trackCommand(action) {
+  try {
+    const response = await fetch("/track/" + action, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: "{}"
+    });
+    const state = await response.json();
+    showTrack(state);
+    if (state.running) {
+      currentMode();
+    }
+  } catch (err) {
+    trackState.textContent = "follow container lost";
+  }
+}
+
+async function currentTrack() {
+  try {
+    const response = await fetch("/track", {cache: "no-store"});
+    showTrack(await response.json());
+  } catch (err) {
+    trackState.textContent = "follow container lost";
+  }
+}
+
+document.getElementById("track-start").addEventListener("click", () => trackCommand("start"));
+document.getElementById("track-stop").addEventListener("click", () => trackCommand("stop"));
+
 status();
 currentMode();
+currentTrack();
 setInterval(status, 2000);
 setInterval(currentMode, 2000);
+setInterval(currentTrack, 2000);
 </script>
 </body>
 </html>
@@ -333,6 +446,10 @@ class CameraHandler(BaseHTTPRequestHandler):
             body = json.dumps(self.server.page.state()).encode("utf-8")
             self._send(200, "application/json", body)
             return
+        if path == "/track":
+            body = json.dumps(self.server.page.tracker()).encode("utf-8")
+            self._send(200, "application/json", body)
+            return
         if path == "/status":
             self._send(
                 200,
@@ -354,17 +471,21 @@ class CameraHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        raw = self._read_body()
+        if raw is None:
+            return
+        if path == "/track/start":
+            result = self.server.page.start_tracker()
+            code = 200 if result.get("running") else 503
+            self._send(code, "application/json", json.dumps(result).encode("utf-8"))
+            return
+        if path == "/track/stop":
+            result = self.server.page.stop_tracker()
+            self._send(200, "application/json", json.dumps(result).encode("utf-8"))
+            return
         if path != "/mode":
             self.send_error(404)
             return
-        try:
-            size = int(self.headers.get("Content-Length", "0") or 0)
-        except ValueError:
-            size = -1
-        if size < 0 or size > 4096:
-            self._send(400, "text/plain; charset=utf-8", b"tracking mode is too large")
-            return
-        raw = self.rfile.read(size) if size else b""
         try:
             mode_id = parse_mode_body(raw, self.headers.get("Content-Type", ""))
             state = self.server.page.set_mode(mode_id)
@@ -372,6 +493,16 @@ class CameraHandler(BaseHTTPRequestHandler):
             self._send(400, "text/plain; charset=utf-8", str(exc).encode("utf-8"))
             return
         self._send(200, "application/json", json.dumps(state).encode("utf-8"))
+
+    def _read_body(self):
+        try:
+            size = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            size = -1
+        if size < 0 or size > 4096:
+            self._send(400, "text/plain; charset=utf-8", b"tracking mode is too large")
+            return None
+        return self.rfile.read(size) if size else b""
 
     def _send(self, code, content_type, body):
         self.send_response(code)
@@ -433,7 +564,7 @@ class CameraServer(ThreadingHTTPServer):
 class CameraPage:
     """HTTP server. An empty host binds every interface on the rover."""
 
-    def __init__(self, port, host="", on_mode=None, pace=None):
+    def __init__(self, port, host="", on_mode=None, pace=None, docker=None):
         self._port = int(port)
         self._host = str(host or "").strip() or "0.0.0.0"
         self._hub = FrameHub()
@@ -445,6 +576,22 @@ class CameraPage:
         self._mode = "off"
         self._on_mode = on_mode
         self.pace = pace
+        self._docker = docker if docker is not None else DockerCtl()
+
+    def tracker(self):
+        """Whether the follow container is running on this rover."""
+        return self._docker.status()
+
+    def start_tracker(self):
+        """Start person follow on the rover. The page highlights that mode."""
+        result = self._docker.start("follow")
+        if result.get("running"):
+            self.set_mode("follow")
+        return result
+
+    def stop_tracker(self):
+        """Stop the follow container. Docker sends SIGTERM so the wheels go to zero."""
+        return self._docker.stop()
 
     @property
     def url(self):

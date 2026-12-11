@@ -36,6 +36,51 @@ class Overlay:
             return image.copy()
 
 
+def boxes_overlay(shape, annotation):
+    """BGR overlay for /track/boxes. None when there is nobody to draw.
+
+    The follow container measures the JPEG it subscribed to, which may be a
+    smaller step than the camera frame. Boxes are scaled up to this frame.
+    """
+    if not annotation or not annotation.get("persons"):
+        return None
+    import numpy as np
+
+    height, width = int(shape[0]), int(shape[1])
+    src_w = int(annotation.get("width") or 0) or width
+    src_h = int(annotation.get("height") or 0) or height
+    if src_w < 1 or src_h < 1:
+        return None
+    sx = width / float(src_w)
+    sy = height / float(src_h)
+    image = np.zeros((height, width, 3), np.uint8)
+    locked = annotation.get("locked")
+    for person in annotation["persons"]:
+        x = int(person["x"] * sx)
+        y = int(person["y"] * sy)
+        w = max(1, int(person["w"] * sx))
+        h = max(1, int(person["h"] * sy))
+        mine = person.get("id") == locked
+        color = (40, 220, 80) if mine else (180, 180, 180)
+        _rect(image, x, y, w, h, color, 3 if mine else 1)
+    return image
+
+
+def _rect(image, x, y, w, h, color, thickness):
+    height, width = image.shape[:2]
+    x0 = min(max(0, x), width)
+    y0 = min(max(0, y), height)
+    x1 = min(max(0, x + w), width)
+    y1 = min(max(0, y + h), height)
+    if x1 <= x0 or y1 <= y0:
+        return
+    t = max(1, int(thickness))
+    image[y0:min(height, y0 + t), x0:x1] = color
+    image[max(y0, y1 - t):y1, x0:x1] = color
+    image[y0:y1, x0:min(width, x0 + t)] = color
+    image[y0:y1, max(x0, x1 - t):x1] = color
+
+
 def composite(frame, overlay):
     """Return the camera frame with the overlay painted on it."""
     if overlay is None or frame is None:

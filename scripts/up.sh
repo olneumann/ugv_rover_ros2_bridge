@@ -236,5 +236,23 @@ if [[ ${#camera_profile[@]} -gt 0 ]]; then
     fi
   fi
 fi
+build_autonomy() {
+  local root dir
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  dir="${root}/../ugv_rover_autonomy"
+  if [[ ! -f "${dir}/Dockerfile" ]]; then
+    echo "Autonomy: no Dockerfile at ${dir}. The follow container is not built."
+    return
+  fi
+  if [[ "${UGV_BOOT:-}" == 1 ]] && docker image inspect ugv_rover_autonomy:jazzy >/dev/null 2>&1; then
+    echo "Boot: autonomy image is already built. Start on the camera page runs it on this rover."
+    return
+  fi
+  echo "Building ugv_rover_autonomy:jazzy. It stays stopped until Start on the camera page."
+  docker build -t ugv_rover_autonomy:jazzy "${dir}"
+}
+
+build_autonomy
+
 echo "Bridge is starting. Logs: bash scripts/logs.sh"
 echo "Topics: bash scripts/ros2.sh topic list"

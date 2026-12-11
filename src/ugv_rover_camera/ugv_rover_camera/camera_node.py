@@ -1,10 +1,12 @@
 """Serve the rover camera on this Pi, with the ugv_rpi overlay.
 
-OpenCV reads the camera, the same way cv_ctrl does. An empty overlay sits on
-top of the picture so face and object boxes can be drawn there later. The page
+OpenCV reads the camera, the same way cv_ctrl does. Boxes from the follow
+container are drawn on the page. The JPEG on /camera/image_raw/compressed
+stays the camera itself, so the follower does not see its own boxes. The page
 is http://<rover-ip>:8080/ on the access point.
 """
 
+import json
 import threading
 import time
 
@@ -12,10 +14,11 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
+from std_msgs.msg import String
 
 from ugv_rover_camera.capture import FrameSlot, capture_rate
 from ugv_rover_camera.opencv_cam import encode_jpeg, open_opencv_camera, scale_frame
-from ugv_rover_camera.overlay import Overlay, composite
+from ugv_rover_camera.overlay import Overlay, boxes_overlay, composite
 from ugv_rover_camera.pace import StreamPace, wifi_signal_dbm
 from ugv_rover_camera.page import CameraPage
 
@@ -45,7 +48,10 @@ class UgvCamera(Node):
         self._announced = False
         self._cap = None
         self._overlay = Overlay()
+        self._boxes_lock = threading.Lock()
+        self._boxes = None
         self._frames = FrameSlot()
+        self.create_subscription(String, "/track/boxes", self._on_boxes, IMAGE_QOS)
         self._page = None
         self._pub = None
         if self._publish_image:
@@ -109,10 +115,17 @@ class UgvCamera(Node):
             started = time.monotonic()
             try:
                 frame = self._cap.read()
-                image = None if frame is None else composite(frame, self._overlay.get())
-                if image is not None:
-                    image = scale_frame(image, choice[2], choice[3])
-                payload = None if image is None else encode_jpeg(image, choice[1])
+                payload = None
+                raw = None
+                if frame is not None:
+                    with self._boxes_lock:
+                        marks = self._boxes
+                    shown = composite(frame, self._overlay.get())
+                    shown = composite(shown, boxes_overlay(frame.shape, marks))
+                    shown = scale_frame(shown, choice[2], choice[3])
+                    payload = encode_jpeg(shown, choice[1])
+                    clean = scale_frame(frame, choice[2], choice[3])
+                    raw = encode_jpeg(clean, choice[1])
             except Exception as exc:
                 self.get_logger().warning(
                     f"camera read failed: {exc}",
@@ -128,7 +141,8 @@ class UgvCamera(Node):
                 self._sleep(1.0)
                 continue
             if payload:
-                self._frames.store(payload)
+                if raw:
+                    self._frames.store(raw)
                 if self._page is not None:
                     self._page.store(payload)
                     self._page.set_note("")
@@ -170,6 +184,16 @@ class UgvCamera(Node):
 
     def _on_track_mode(self, state):
         self.get_logger().info(f"tracking mode {state['label']}: {state['detail']}")
+
+    def _on_boxes(self, msg):
+        try:
+            data = json.loads(msg.data)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(data, dict):
+            return
+        with self._boxes_lock:
+            self._boxes = data
 
     def set_overlay(self, image):
         """Replace the boxes drawn on the picture. None clears them.

@@ -42,6 +42,9 @@ services:
       PYTHONPATH: /camera
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
+      # The page starts ugv_rover_autonomy through this socket, so that
+      # container is created on the rover, next to the bridge.
+      - /var/run/docker.sock:/var/run/docker.sock
       - ./src/ugv_rover_camera/ugv_rover_camera:/camera/ugv_rover_camera:ro
       - ./src/ugv_rover_camera/config/camera.yaml:/config/camera.yaml:ro
     command:

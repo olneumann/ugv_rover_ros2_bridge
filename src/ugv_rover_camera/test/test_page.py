@@ -67,6 +67,10 @@ def test_page_puts_the_camera_left_and_the_modes_right():
     camera = html.index('class="panel camera"')
     modes = html.index('class="panel modes"')
     assert camera < modes
+    assert "Follow" in html
+    assert 'id="track-start"' in html
+    assert 'id="track-stop"' in html
+    assert "on the rover" in html
     assert "Simple Detection Type" in html
     assert "Advance CV Funcs" in html
     assert "AprilTag" in html
@@ -74,6 +78,7 @@ def test_page_puts_the_camera_left_and_the_modes_right():
     assert "Autodrive" in html
     assert 'class="mode active" data-mode="off"' in html
     for mode_id in (
+        "follow",
         "motion",
         "faces",
         "objects",
@@ -168,5 +173,50 @@ def test_choosing_a_mode_is_remembered_and_notified_once():
         else:
             raise AssertionError("unknown mode was accepted")
         assert page.mode == "apriltag_0"
+    finally:
+        page.stop()
+
+
+class _Docker:
+    def __init__(self):
+        self.running = False
+        self.started = []
+
+    def status(self):
+        if self.running:
+            return {"running": True, "mode": "follow", "detail": "following on this rover"}
+        return {"running": False, "mode": "", "detail": "stopped"}
+
+    def start(self, mode, environ=None):
+        self.started.append(mode)
+        self.running = True
+        return {"running": True, "mode": mode, "detail": "following on this rover"}
+
+    def stop(self):
+        self.running = False
+        return {"running": False, "mode": "", "detail": "stopped"}
+
+
+def test_start_and_stop_talk_to_the_rover_container():
+    docker = _Docker()
+    page = CameraPage(0, "127.0.0.1", docker=docker)
+    page.start()
+    url = _wait_url(page)
+    try:
+        with urllib.request.urlopen(url + "track", timeout=2) as response:
+            assert json.loads(response.read().decode("utf-8"))["running"] is False
+        request = urllib.request.Request(url + "track/start", data=b"{}", method="POST")
+        with urllib.request.urlopen(request, timeout=2) as response:
+            state = json.loads(response.read().decode("utf-8"))
+        assert response.status == 200
+        assert state["running"] is True
+        assert docker.started == ["follow"]
+        assert page.mode == "follow"
+        stop = urllib.request.Request(url + "track/stop", data=b"{}", method="POST")
+        with urllib.request.urlopen(stop, timeout=2) as response:
+            state = json.loads(response.read().decode("utf-8"))
+        assert state["detail"] == "stopped"
+        assert docker.running is False
+        assert page.mode == "follow"
     finally:
         page.stop()
