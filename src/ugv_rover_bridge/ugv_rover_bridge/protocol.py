@@ -238,15 +238,22 @@ def gimbal_steady_off():
     return {"T": 137, "s": 0, "y": 0}
 
 
-def camera_torque_command():
+def so101_torque_command(enable):
+    """``T:508`` for SO-101 IDs 1..6. The camera servos stay as they were."""
+    return {"T": 508, "cmd": 1 if enable else 0}
+
+
+def camera_torque_command(enable=True):
     """``T:508`` for tilt ID 7 and pan ID 8.
 
     SRAM torque enable comes up at 0. ``T:133`` writes a goal and does not turn
-    torque on, so the head stays where it is until these two lines.
+    torque on, so the head stays where it is until these two lines. ``enable``
+    false releases those two servos and leaves the arm alone.
     """
+    cmd = 1 if enable else 0
     return [
-        {"T": 508, "id": CAMERA["camera_tilt"], "cmd": 1},
-        {"T": 508, "id": CAMERA["camera_pan"], "cmd": 1},
+        {"T": 508, "id": CAMERA["camera_tilt"], "cmd": cmd},
+        {"T": 508, "id": CAMERA["camera_pan"], "cmd": cmd},
     ]
 
 

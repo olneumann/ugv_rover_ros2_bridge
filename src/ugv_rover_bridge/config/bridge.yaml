@@ -62,3 +62,7 @@ ugv_bridge:
     joint_goals_topic: /joint_goals
     # Headlights. 0 is off, 255 is full. Both IO4 and IO5 get this PWM.
     lights_topic: /lights
+    # std_msgs/Bool. true holds the servos, false releases them.
+    # A false also drops later joint goals for that group.
+    so101_torque_topic: /so101_torque
+    gimbal_torque_topic: /gimbal_torque

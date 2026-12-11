@@ -1,7 +1,9 @@
-"""Publish JPEG frames from the rover camera on the Pi.
+"""Serve JPEG frames from the rover camera on this Pi.
 
 The camera is a V4L2 device. Frames stay off the ESP UART. The bridge container
-keeps that port. This node runs beside it and publishes one compressed image.
+keeps that port. This node runs beside it and serves the picture at
+http://<rover-ip>:8080/ on the access point. publish_image also puts the JPEG
+on the ROS graph.
 """
 
 import threading
@@ -13,6 +15,7 @@ from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 
 from ugv_rover_camera.capture import FrameSlot, capture_rate, open_capture
+from ugv_rover_camera.page import CameraPage
 
 IMAGE_QOS = QoSProfile(
     history=HistoryPolicy.KEEP_LAST, depth=1, reliability=ReliabilityPolicy.RELIABLE
@@ -30,20 +33,30 @@ class UgvCamera(Node):
         self._period = 1.0 / self._rate
         self._frame_id = str(self.get_parameter("frame_id").value)
         self._topic = str(self.get_parameter("image_topic").value)
+        self._publish_image = bool(self.get_parameter("publish_image").value)
         self._running = True
         self._announced = False
         self._cap = None
         self._frames = FrameSlot()
-        self._pub = self.create_publisher(CompressedImage, self._topic, IMAGE_QOS)
+        self._page = None
+        self._pub = None
+        if self._publish_image:
+            self._pub = self.create_publisher(CompressedImage, self._topic, IMAGE_QOS)
+            self.create_timer(self._period, self._publish)
+        if bool(self.get_parameter("page_enable").value):
+            port = int(self.get_parameter("page_port").value)
+            if port < 1 or port > 65535:
+                raise RuntimeError("page_port must be from 1 to 65535")
+            self._page = CameraPage(port, str(self.get_parameter("page_host").value))
+            self._page.start(lambda text: self.get_logger().info(text))
         self._thread = threading.Thread(target=self._capture_loop, name="ugv_camera", daemon=False)
         self._thread.start()
-        self.create_timer(self._period, self._publish)
         asked = self.get_parameter("fps").value
         if float(asked) != self._rate:
             self.get_logger().info(f"fps {asked} clamped to {self._rate:.0f}")
         self.get_logger().info(
             f"opening {self._device} as {self._width}x{self._height} "
-            f"MJPEG at {self._rate:.0f} Hz, topic {self._topic}"
+            f"MJPEG at {self._rate:.0f} Hz"
         )
 
     def _declare(self):
@@ -53,6 +66,10 @@ class UgvCamera(Node):
         self.declare_parameter("width", 640)
         self.declare_parameter("height", 480)
         self.declare_parameter("fps", 10.0)
+        self.declare_parameter("publish_image", False)
+        self.declare_parameter("page_enable", True)
+        self.declare_parameter("page_host", "")
+        self.declare_parameter("page_port", 8080)
 
     def _capture_loop(self):
         while self._running:
@@ -88,6 +105,17 @@ class UgvCamera(Node):
                 continue
             if payload:
                 self._frames.store(payload)
+                if self._page is not None:
+                    self._page.store(payload)
+                if not self._publish_image:
+                    if not self._announced:
+                        self._announced = True
+                        where = self._page.url if self._page is not None and self._page.url else "the rover page"
+                        self.get_logger().info(f"camera page {where}, {len(payload)} byte jpeg")
+                    remaining = self._period - (time.monotonic() - started)
+                    if remaining > 0.0:
+                        self._sleep(remaining)
+                    continue
                 if not self._announced:
                     self._announced = True
                     self.get_logger().info(
@@ -99,6 +127,8 @@ class UgvCamera(Node):
                 self._sleep(remaining)
 
     def _publish(self):
+        if self._pub is None:
+            return
         payload = self._frames.take()
         if not payload:
             return
@@ -122,6 +152,9 @@ class UgvCamera(Node):
 
     def shutdown_camera(self):
         self._running = False
+        if self._page is not None:
+            self._page.stop()
+            self._page = None
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None

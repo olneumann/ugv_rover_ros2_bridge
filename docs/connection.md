@@ -31,7 +31,7 @@ flowchart LR
   lens[V4L2 camera]
 
   pc <-->|DDS, ROS_DOMAIN_ID| bridge
-  pc <--|/camera/image_raw/compressed| camera
+  pc -->|browser on the access point| camera
   camera --> lens
   bridge <-->|UART /dev/ugv<br/>JSON line 115200| esp
 ```
@@ -69,7 +69,7 @@ flowchart TB
     mag["/imu/mag MagneticField"]
     bat["/battery BatteryState"]
     joints["/joint_states JointState"]
-    image["/camera/image_raw/compressed"]
+    image["http://rover:8080/"]
   end
   bridge[ugv_bridge]
   camnode[ugv_camera]
@@ -99,9 +99,11 @@ flowchart TB
 | `/joint_states` | `sensor_msgs/JointState` | out | `camera_pan` and `camera_tilt` from `T:1001` when `module` is 2. SO-101 joints from `T:505` |
 | `/joint_goals` | `sensor_msgs/JointState` | into the bridge | camera as `T:133`, SO-101 as `T:507` or `T:506`. One message may name both |
 | `/lights` | `std_msgs/UInt8` | into the bridge | `T:132`. PWM 0..255, written to IO4 and IO5 |
-| `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | out of the camera container | JPEG from the Pi V4L2 device. `frame_id` is `camera_optical_frame`. Pan and tilt stay on `/joint_states` |
+| `/so101_torque` | `std_msgs/Bool` | into the bridge | `T:508` cmd 1 or 0 for IDs 1..6. false also drops later SO-101 goals |
+| `/gimbal_torque` | `std_msgs/Bool` | into the bridge | `T:508` for IDs 7 and 8. false also drops later pan-tilt goals |
+| `/camera/image_raw/compressed` | `sensor_msgs/CompressedImage` | out of the camera container, only when `publish_image` is true | JPEG from the Pi V4L2 device. `frame_id` is `camera_optical_frame`. Pan and tilt stay on `/joint_states` |
 
-The camera topic is reliable, keep-last 1. The default request is 640×480 at 10 Hz, from `src/ugv_rover_camera/config/camera.yaml`. The bytes are the camera's MJPEG. `scripts/up.sh` starts that container from `ros:jazzy-ros-base` when the capture device exists. `UGV_CAMERA_ENABLE=false` leaves it stopped. The raw `sensor_msgs/Image` is unpublished.
+The camera page is `http://<rover-ip>:8080/` on the access point. The default request is 640×480 at 10 Hz, from `src/ugv_rover_camera/config/camera.yaml`. The bytes are the camera's MJPEG and stay on this Pi. `publish_image: true` also puts that JPEG on the topic above, reliable, keep-last 1. `scripts/up.sh` starts that container from `ros:jazzy-ros-base` when the capture device exists. `UGV_CAMERA_ENABLE=false` leaves it stopped. The raw `sensor_msgs/Image` is unpublished.
 
 `/cmd_vel` has to keep arriving faster than `cmd_vel_timeout` (0.5 s). A quiet publisher lets the bridge roll until that timeout, then it sends `T:1` zeros. `T:13` does not refresh the firmware watchdog, so the bridge also repeats the last twist about every 0.2 s while the command is fresh.
 

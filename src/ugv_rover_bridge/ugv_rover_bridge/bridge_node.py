@@ -13,7 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import BatteryState, Imu, JointState, MagneticField
-from std_msgs.msg import UInt8
+from std_msgs.msg import Bool, UInt8
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
@@ -29,6 +29,7 @@ from ugv_rover_bridge.protocol import (
     body_twist,
     bringup_lines,
     camera_torque_command,
+    so101_torque_command,
     clamp_gimbal,
     gimbal_command,
     gimbal_steady_off,
@@ -86,6 +87,10 @@ class UgvBridge(Node):
         self._tilt_deg = 0.0
         self._so101_torque = False
         self._gimbal_torque = False
+        # True until a switch message says otherwise, so the first goal still
+        # enables torque when no controller is publishing the switches.
+        self._so101_allowed = True
+        self._gimbal_allowed = True
 
         main = int(self.get_parameter("main").value)
         module = int(self.get_parameter("module").value)
@@ -151,6 +156,18 @@ class UgvBridge(Node):
         self.create_subscription(
             UInt8, self.get_parameter("lights_topic").value, self._on_lights, STATE_QOS
         )
+        self.create_subscription(
+            Bool,
+            self.get_parameter("so101_torque_topic").value,
+            self._on_so101_torque,
+            STATE_QOS,
+        )
+        self.create_subscription(
+            Bool,
+            self.get_parameter("gimbal_torque_topic").value,
+            self._on_gimbal_torque,
+            STATE_QOS,
+        )
         self.create_service(Trigger, "~/stop", self._on_stop)
         self.create_service(Trigger, "~/estop", self._on_estop)
         self.create_service(Trigger, "~/clear_estop", self._on_clear_estop)
@@ -178,6 +195,8 @@ class UgvBridge(Node):
             ("joint_states_topic", "/joint_states"),
             ("joint_goals_topic", "/joint_goals"),
             ("lights_topic", "/lights"),
+            ("so101_torque_topic", "/so101_torque"),
+            ("gimbal_torque_topic", "/gimbal_torque"),
         )
         for name, default in text:
             self.declare_parameter(name, default)
@@ -497,6 +516,31 @@ class UgvBridge(Node):
     def _on_lights(self, msg):
         self._send(led_command(msg.data))
 
+    def _on_so101_torque(self, msg):
+        """Hold or release the SO-101. A false stays off through later goals."""
+        allowed = bool(msg.data)
+        if self._estop:
+            self._so101_allowed = allowed
+            return
+        if allowed != self._so101_allowed or allowed != self._so101_torque:
+            self.get_logger().info("SO-101 torque on" if allowed else "SO-101 torque off")
+        self._so101_allowed = allowed
+        self._so101_torque = allowed
+        self._send(so101_torque_command(allowed))
+
+    def _on_gimbal_torque(self, msg):
+        """Hold or release pan and tilt. A false stays off through later goals."""
+        allowed = bool(msg.data)
+        if self._estop:
+            self._gimbal_allowed = allowed
+            return
+        if allowed != self._gimbal_allowed or allowed != self._gimbal_torque:
+            self.get_logger().info("pan-tilt torque on" if allowed else "pan-tilt torque off")
+        self._gimbal_allowed = allowed
+        self._gimbal_torque = allowed
+        for line in camera_torque_command(allowed):
+            self._send(line)
+
     def _on_joint_goals(self, msg):
         if self._estop:
             return
@@ -507,7 +551,7 @@ class UgvBridge(Node):
         unknown = [name for name in goals if name not in KNOWN_JOINTS]
         if unknown:
             self.get_logger().warning(f"ignored joint names: {unknown}")
-        if "camera_pan" in goals or "camera_tilt" in goals:
+        if self._gimbal_allowed and ("camera_pan" in goals or "camera_tilt" in goals):
             if "camera_pan" in goals:
                 self._pan_deg = math.degrees(goals["camera_pan"])
             if "camera_tilt" in goals:
@@ -529,6 +573,9 @@ class UgvBridge(Node):
         lines, clamped = so101_commands(
             so101, self._servo_speed, self._servo_acc, self._so101_signs, self._so101_offsets
         )
+        if lines and not self._so101_allowed:
+            lines = []
+            clamped = []
         if clamped:
             self.get_logger().warning(f"SO-101 goal clamped to encoder steps 0..4095: {clamped}")
         if lines and not self._so101_torque:

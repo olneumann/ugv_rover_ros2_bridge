@@ -160,6 +160,23 @@ if [[ ${#camera_profile[@]} -gt 0 ]]; then
   # or build an image, so a full disk can still start it.
   if ! docker compose --profile camera up -d --no-build --force-recreate camera; then
     echo "Camera container failed to start. The bridge is still up."
+  else
+    page_iface="wlan0"
+    if [[ -f config/rover-ap.env ]]; then
+      from_file="$(awk -F= '/^AP_IFACE=/{gsub(/["'\'' ]/, "", $2); print $2; exit}' config/rover-ap.env)"
+      if [[ -n "${from_file}" ]]; then
+        page_iface="${from_file}"
+      fi
+    fi
+    page_port="$(awk '$1 == "page_port:" { print $2; exit }' src/ugv_rover_camera/config/camera.yaml)"
+    page_port="${page_port:-8080}"
+    page_addr="$(ip -4 -o addr show dev "${page_iface}" 2>/dev/null | awk '{print $4; exit}')"
+    page_addr="${page_addr%%/*}"
+    if [[ -n "${page_addr}" ]]; then
+      echo "Camera page: http://${page_addr}:${page_port}/ on the rover access point."
+    else
+      echo "Camera page: port ${page_port} on this Pi. Join the rover access point and open that address."
+    fi
   fi
 fi
 echo "Bridge is starting. Logs: bash scripts/logs.sh"

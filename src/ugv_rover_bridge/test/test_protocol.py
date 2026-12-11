@@ -17,6 +17,7 @@ from ugv_rover_bridge.protocol import (
     robot_track,
     roarm_commands,
     so101_alignment,
+    so101_torque_command,
     so101_commands,
     so101_feedback_radians,
     so101_radians_to_steps,
@@ -172,6 +173,12 @@ def test_camera_torque_is_the_pan_and_tilt_servos():
         {"T": 508, "id": 8, "cmd": 1},
     ]
     assert gimbal_steady_off() == {"T": 137, "s": 0, "y": 0}
+    assert so101_torque_command(True) == {"T": 508, "cmd": 1}
+    assert so101_torque_command(False) == {"T": 508, "cmd": 0}
+    assert camera_torque_command(False) == [
+        {"T": 508, "id": 7, "cmd": 0},
+        {"T": 508, "id": 8, "cmd": 0},
+    ]
 
 
 def test_gimbal_clamp_and_bringup():

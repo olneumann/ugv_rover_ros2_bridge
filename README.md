@@ -110,7 +110,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
   "{name: ['shoulder_pan'], position: [0.4]}"
 ```
 
-One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. A position command does not turn torque on. The first SO-101 goal sends `{"T":508,"cmd":1}` for IDs 1..6. The first camera goal sends `{"T":508,"id":7,"cmd":1}` and `{"T":508,"id":8,"cmd":1}`. Every camera goal also sends `{"T":137,"s":0,"y":0}` so steady mode stops rewriting pan to 0.
+One message can name the camera and the arm. The bridge sends `T:133` for pan-tilt and `T:507` or `T:506` for the arm. A position command does not turn torque on. The first SO-101 goal sends `{"T":508,"cmd":1}` for IDs 1..6. The first camera goal sends `{"T":508,"id":7,"cmd":1}` and `{"T":508,"id":8,"cmd":1}`. `/so101_torque` and `/gimbal_torque` (`std_msgs/Bool`) hold or release those groups. False also drops later goals for that group, so a teacher or a stick cannot turn the servos back on. Every camera goal also sends `{"T":137,"s":0,"y":0}` so steady mode stops rewriting pan to 0.
 
 ```bash
 bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
@@ -123,7 +123,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
 bash scripts/ros2.sh topic echo /joint_states
 ```
 
-The camera container publishes the camera's own MJPEG on `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`). The default request is 640×480 at 10 Hz, `frame_id` `camera_optical_frame`. The raw image stays unpublished so the access point carries the JPEG. `bash scripts/ros2.sh topic hz /camera/image_raw/compressed` shows the rate. The camera log prints `publishing ... jpeg` once a frame arrives. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
+The camera container serves the camera's own MJPEG on this Pi at `http://<rover-ip>:8080/`. Join the rover access point and open that page. `scripts/up.sh` prints the URL from the access-point address. The default request is 640×480 at 10 Hz. The JPEG stays on the rover. `publish_image: true` in `src/ugv_rover_camera/config/camera.yaml` also publishes `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`, `frame_id` `camera_optical_frame`). The camera log prints the page URL once a frame arrives. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
 
 ```bash
 UGV_CAMERA_DEVICE=/dev/video0 bash scripts/up.sh
@@ -150,7 +150,7 @@ bash scripts/ros2.sh service call /ugv_bridge/estop std_srvs/srv/Trigger {}
 bash scripts/ros2.sh service call /ugv_bridge/clear_estop std_srvs/srv/Trigger {}
 ```
 
-`clear_estop` allows `/cmd_vel` again. The next `/joint_goals` that names an SO-101 joint sends `{"T":508,"cmd":1}` so that arm holds again. The next goal that names the camera turns torque back on for the pan and tilt servos.
+`clear_estop` allows `/cmd_vel` again. The next `/joint_goals` that names an SO-101 joint sends `{"T":508,"cmd":1}` so that arm holds again, unless `/so101_torque` is false. The next goal that names the camera turns torque back on for the pan and tilt servos, unless `/gimbal_torque` is false.
 
 Another computer on the same LAN sees these topics when it uses ROS 2 Jazzy and the same `ROS_DOMAIN_ID` (default 0). Set a different id before `up.sh` with `export ROS_DOMAIN_ID=7`.
 
@@ -192,7 +192,7 @@ The bridge also sends the Pi's IPv4 as `{"T":32,"ip":"192.168.1.42","iface":"wla
 | `/joint_goals` `sensor_msgs/JointState` | Pi to ESP | SO-101 ticks as `T:507` or `T:506`, camera as `T:133`, RoArm as `T:102` or `T:101`. One message may name the camera and the arm |
 | `/lights` `std_msgs/UInt8` | Pi to ESP | `T:132`. `data` is PWM 0..255 on IO4 and IO5 together |
 
-Pan and tilt angles stay in `/joint_states`. The picture is `/camera/image_raw/compressed` from the camera container: JPEG off the Pi V4L2 device, `frame_id` `camera_optical_frame`. That node publishes no transform. A URDF that uses `camera_pan` and `camera_tilt` from `/joint_states` can attach the optical frame to the gimbal.
+Pan and tilt angles stay in `/joint_states`. The picture is the page on this Pi, `http://<rover-ip>:8080/`, JPEG off the Pi V4L2 device. Set `publish_image: true` to also publish `/camera/image_raw/compressed` with `frame_id` `camera_optical_frame`. That node publishes no transform. A URDF that uses `camera_pan` and `camera_tilt` from `/joint_states` can attach the optical frame to the gimbal.
 
 IMU axes are the raw chip axes in `base_link`. With `module: 1` the firmware replaces `ax`, `ay`, and `az` with the arm position, so the bridge marks linear acceleration unknown.
 
