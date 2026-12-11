@@ -119,7 +119,7 @@ PAGE = """<!DOCTYPE html>
     font-size: 13px; font-weight: 600; line-height: 1.35;
     box-shadow: 0 10px 24px rgba(28, 39, 68, 0.12); }
   #note:empty { display: none; }
-  .modes { width: 420px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .modes { width: 420px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
   .modes-title { margin: 2px 6px 12px; font-size: 15px; font-weight: 600;
     letter-spacing: -0.02em; color: #8b93a3; flex: none; }
   .mode-list { flex: 1; min-height: 120px; overflow: auto; padding: 2px 12px 8px 6px; }
@@ -149,7 +149,18 @@ PAGE = """<!DOCTYPE html>
   #track-state { margin: 8px 0 0; line-height: 1.4; font-size: 14px; font-weight: 600; color: #1c1f26; }
   #track-state:empty { display: none; }
   #mode-foot { margin: 6px 0 0; line-height: 1.4; font-size: 13px; font-weight: 500; color: #8b93a3; }
-  .run { margin-top: 12px; }
+  .run { margin-top: 0; }
+  .fold { background: #fff; border: 1px solid rgba(28, 39, 68, 0.06); border-radius: 22px;
+    box-shadow: 0 10px 28px rgba(28, 39, 68, 0.07); margin: 0 4px 12px; flex: none; }
+  .fold summary { padding: 14px 16px; font-size: 15px; font-weight: 600; letter-spacing: -0.02em;
+    cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+  .fold summary::-webkit-details-marker { display: none; }
+  .fold summary::marker { content: none; }
+  .fold summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid #8b93a3;
+    border-bottom: 2px solid #8b93a3; transform: rotate(-45deg); margin-right: 4px; }
+  .fold[open] summary::after { transform: rotate(45deg); margin-top: -4px; }
+  .fold-body { padding: 0 14px 14px; }
+  .fold .mode-list { padding: 0; }
   #track-start { background: #2f6dff; color: #fff; cursor: pointer;
     box-shadow: 0 8px 16px rgba(47, 109, 255, 0.28); }
   #track-start:hover { background: #2a62f0; color: #fff; }
@@ -188,14 +199,9 @@ PAGE = """<!DOCTYPE html>
 </div>
 </section>
 <section class="panel modes">
-<p class="modes-title">Tracking</p>
-<div class="mode-list">
-<!--MODES-->
-</div>
-<div class="detail">
-<span class="detail-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="3" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="7.2" fill="none" stroke="#fff" stroke-width="1.6"/></svg></span>
-<div>
-<p id="mode-note"><!--MODE_NOTE--></p>
+<details class="fold" open>
+<summary>Auto follow</summary>
+<div class="fold-body">
 <div class="row run">
 <button type="button" id="track-start" class="mode">Start</button>
 <button type="button" id="track-stop" class="mode">Stop</button>
@@ -203,7 +209,16 @@ PAGE = """<!DOCTYPE html>
 <p id="track-state"></p>
 <p id="mode-foot">Start runs the follow container on the rover. It stays stopped until then. Stop ends it. One person is kept for 12 s when several are in view. Someone running at the rover makes it turn around and flash the lights.</p>
 </div>
+</details>
+<details class="fold">
+<summary>Tracking</summary>
+<div class="fold-body">
+<div class="mode-list">
+<!--MODES-->
 </div>
+<p id="mode-note"><!--MODE_NOTE--></p>
+</div>
+</details>
 </section>
 </main>
 </div>

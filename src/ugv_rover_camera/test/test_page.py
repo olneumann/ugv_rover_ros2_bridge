@@ -67,6 +67,10 @@ def test_page_puts_the_camera_left_and_the_modes_right():
     camera = html.index('class="panel camera"')
     modes = html.index('class="panel modes"')
     assert camera < modes
+    follow = html.index('<details class="fold" open>')
+    tracking = html.index("<summary>Tracking</summary>")
+    assert follow < tracking
+    assert html.index("<summary>Auto follow</summary>") < tracking
     assert "Follow" in html
     assert 'id="track-start"' in html
     assert 'id="track-stop"' in html
