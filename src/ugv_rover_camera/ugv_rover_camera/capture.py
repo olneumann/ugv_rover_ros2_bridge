@@ -200,15 +200,15 @@ class FrameSlot:
 
 
 def capture_rate(fps):
-    """Hz requested from the camera and used by the publisher. Kept inside 1..30."""
+    """Hz requested from the camera. Kept inside 1..60."""
     try:
         rate = float(fps)
     except (TypeError, ValueError):
         return 10.0
     if rate < 1.0:
         return 1.0
-    if rate > 30.0:
-        return 30.0
+    if rate > 60.0:
+        return 60.0
     return rate
 
 

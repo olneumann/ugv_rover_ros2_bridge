@@ -25,23 +25,20 @@ PAGE = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<img id="view" alt="waiting for the camera">
+<img id="view" src="/stream.mjpeg" alt="waiting for the camera">
 <p id="note"></p>
 <script>
-const view = document.getElementById("view");
 const note = document.getElementById("note");
-async function tick() {
+async function status() {
   try {
-    const status = await fetch("/status", {cache: "no-store"});
-    note.textContent = await status.text();
+    const response = await fetch("/status", {cache: "no-store"});
+    note.textContent = await response.text();
   } catch (err) {
     note.textContent = "camera page lost";
   }
-  view.src = "/frame.jpg?t=" + Date.now();
 }
-view.addEventListener("load", () => setTimeout(tick, 100));
-view.addEventListener("error", () => setTimeout(tick, 400));
-tick();
+status();
+setInterval(status, 2000);
 </script>
 </body>
 </html>

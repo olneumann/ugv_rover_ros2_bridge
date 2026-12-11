@@ -23,9 +23,9 @@ def test_querycap_ioctl_matches_the_linux_arm64_number():
 
 
 def test_rate_stays_inside_1_to_30():
-    assert capture_rate(10) == 10.0
+    assert capture_rate(30) == 30.0
     assert capture_rate(0) == 1.0
-    assert capture_rate(120) == 30.0
+    assert capture_rate(120) == 60.0
     assert capture_rate("nope") == 10.0
 
 

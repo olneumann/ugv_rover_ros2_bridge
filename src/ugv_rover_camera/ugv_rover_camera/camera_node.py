@@ -32,6 +32,7 @@ class UgvCamera(Node):
         self._height = max(1, int(self.get_parameter("height").value))
         self._rate = capture_rate(self.get_parameter("fps").value)
         self._period = 1.0 / self._rate
+        self._quality = max(1, min(100, int(self.get_parameter("jpeg_quality").value)))
         self._frame_id = str(self.get_parameter("frame_id").value)
         self._topic = str(self.get_parameter("image_topic").value)
         self._publish_image = bool(self.get_parameter("publish_image").value)
@@ -67,7 +68,8 @@ class UgvCamera(Node):
         self.declare_parameter("image_topic", "/camera/image_raw/compressed")
         self.declare_parameter("width", 640)
         self.declare_parameter("height", 480)
-        self.declare_parameter("fps", 10.0)
+        self.declare_parameter("fps", 30.0)
+        self.declare_parameter("jpeg_quality", 40)
         self.declare_parameter("publish_image", False)
         self.declare_parameter("page_enable", True)
         self.declare_parameter("page_host", "")
@@ -95,7 +97,9 @@ class UgvCamera(Node):
             started = time.monotonic()
             try:
                 frame = self._cap.read()
-                payload = None if frame is None else encode_jpeg(composite(frame, self._overlay.get()))
+                payload = None if frame is None else encode_jpeg(
+                    composite(frame, self._overlay.get()), self._quality
+                )
             except Exception as exc:
                 self.get_logger().warning(
                     f"camera read failed: {exc}",

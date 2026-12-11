@@ -32,21 +32,31 @@ class CvCamera:
     def __init__(self, source, width, height, fps):
         import cv2
 
-        cap = cv2.VideoCapture(source, cv2.CAP_V4L2)
-        if not cap.isOpened():
+        last = None
+        for mjpeg in (True, False):
+            cap = cv2.VideoCapture(source, cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap.release()
+                last = OSError(f"{source} did not open")
+                continue
+            # One buffered frame, so the page is not a few frames behind.
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            if mjpeg:
+                # MJPEG at 640x480 is usually 30 Hz. YUYV on the same USB link is slower.
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(width))
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(height))
+            cap.set(cv2.CAP_PROP_FPS, float(fps))
+            ok, frame = cap.read()
+            if ok and frame is not None:
+                self._cap = cap
+                self._pending = frame
+                self.width = int(frame.shape[1])
+                self.height = int(frame.shape[0])
+                return
             cap.release()
-            raise OSError(f"{source} did not open")
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, int(width))
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, int(height))
-        cap.set(cv2.CAP_PROP_FPS, float(fps))
-        ok, frame = cap.read()
-        if not ok or frame is None:
-            cap.release()
-            raise OSError(f"{source} returned no frame")
-        self._cap = cap
-        self._pending = frame
-        self.width = int(frame.shape[1])
-        self.height = int(frame.shape[0])
+            last = OSError(f"{source} returned no frame")
+        raise last
 
     def read(self):
         if self._pending is not None:

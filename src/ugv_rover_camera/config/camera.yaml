@@ -8,8 +8,11 @@ ugv_camera:
     image_topic: /camera/image_raw/compressed
     width: 640
     height: 480
-    # Clamped to 1..30. The camera's own MJPEG is shown on the rover page.
-    fps: 10.0
+    # Clamped to 1..60. 30 is the usual USB MJPEG rate at 640x480.
+    # jpeg_quality is 1..100. Lower encodes and sends faster. The Waveshare
+    # page uses 20. The browser follows the stream as frames arrive.
+    fps: 30.0
+    jpeg_quality: 40
     # The page is on this Pi. Join the rover access point and open the URL
     # the node logs, http://<rover-ip>:8080/. Empty page_host listens on
     # every interface. publish_image also puts the JPEG on the ROS graph.
