@@ -14,6 +14,7 @@ from std_msgs.msg import String, UInt8
 
 from ugv_rover_autonomy.detect import PeopleDetector
 from ugv_rover_autonomy.follow import Follower, config_from_env
+from ugv_rover_autonomy.sounds import SoundPlayer
 
 RELIABLE = QoSProfile(
     history=HistoryPolicy.KEEP_LAST, depth=10, reliability=ReliabilityPolicy.RELIABLE
@@ -30,6 +31,7 @@ class FollowNode(Node):
         super().__init__("ugv_follow")
         self._config = config_from_env()
         self._follower = Follower(self._config)
+        self._sounds = SoundPlayer()
         self._detector = PeopleDetector()
         self._lock = threading.Lock()
         self._jpeg = None
@@ -88,6 +90,13 @@ class FollowNode(Node):
         if seen and now - seen > 1.0:
             boxes = []
         result = self._follower.step(boxes, size[0] or 640, size[1] or 480, now)
+        try:
+            self._sounds.play(result.get("sound"))
+        except Exception as exc:
+            self.get_logger().warning(
+                f"sound {result.get('sound')} failed: {exc}",
+                throttle_duration_sec=10.0,
+            )
         self._say(result["state"])
         self._publish_twist(result["linear_x"], result["angular_z"])
         if result["lights"] is not None:

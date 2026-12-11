@@ -134,6 +134,7 @@ class Follower:
         self._evading = False
         self._spin_left = 0.0
         self.cooldown_until = 0.0
+        self._phase = ""
 
     def step(self, boxes, frame_w, frame_h, now):
         """boxes are dicts with x, y, w, h in the picture. now is monotonic seconds."""
@@ -149,12 +150,12 @@ class Follower:
         people, self._next_id = match_tracks(ordered, people, self._next_id, gate)
         self._tracks = people
         if self._evading:
-            return self._spin(dt, now, people)
+            return self._mark(self._spin(dt, now, people))
         self._remember(people, now)
         if self._charging(now):
             self._begin_evade()
-            return self._spin(dt, now, people)
-        return self._follow(people, frame_w, now)
+            return self._mark(self._spin(dt, now, people))
+        return self._mark(self._follow(people, frame_w, now))
 
     def _measure(self, boxes, frame_w):
         focal = focal_px(frame_w, self.cfg.hfov_deg)
@@ -253,6 +254,20 @@ class Follower:
             chosen = self._pick(by_id, exclude=None, now=now)
         linear, yaw = self._drive(chosen, frame_w)
         return _pack(linear, yaw, None, "follow", people, self.lock_id)
+
+    def _mark(self, result):
+        """One clip name on the step the situation changes, then none."""
+        state = result["state"]
+        sound = None
+        if state == "follow" and self._phase != "follow":
+            sound = "person_detected"
+        elif state == "evade" and self._phase != "evade":
+            sound = "person_running"
+        elif state in ("search", "idle") and self._phase == "follow":
+            sound = "person_lost"
+        self._phase = state
+        result["sound"] = sound
+        return result
 
     def _pick(self, by_id, exclude, now):
         pool = [ident for ident in by_id if ident != exclude] or list(by_id)

@@ -62,8 +62,29 @@ def test_start_creates_a_host_network_container_on_this_docker():
     spec = json.loads(created[0].decode("utf-8"))
     assert spec["Image"] == "ugv_rover_autonomy:jazzy"
     assert spec["HostConfig"]["NetworkMode"] == "host"
+    assert spec["HostConfig"]["Devices"][0]["PathOnHost"] == "/dev/snd"
     assert "TRACK_MODE=follow" in spec["Env"]
     assert "ROS_STATIC_PEERS=10.42.0.1" in spec["Env"]
+
+
+def test_a_missing_speaker_retries_without_the_device():
+    creates = []
+
+    def respond(method, path, body):
+        if method == "POST" and path.endswith("/start"):
+            return _Resp(204)
+        if method == "POST" and "create" in path:
+            creates.append(json.loads(body.decode("utf-8")))
+            if len(creates) == 1:
+                return _Resp(500, '{"message":"error gathering device information while adding custom device /dev/snd"}')
+            return _Resp(201, '{"Id":"abc"}')
+        return _Resp(404, "{}")
+
+    ctl, _calls = _ctl(respond)
+    result = ctl.start("follow", environ={})
+    assert result["running"] is True
+    assert "Devices" in creates[0]["HostConfig"]
+    assert "Devices" not in creates[1]["HostConfig"]
 
 
 def test_a_missing_image_is_reported_and_the_container_stays_down():

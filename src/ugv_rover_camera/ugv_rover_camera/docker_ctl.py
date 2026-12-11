@@ -70,16 +70,9 @@ class DockerCtl:
         """Replace any follow container and start this mode on the rover."""
         try:
             self._remove()
-            body = {
-                "Image": self.image,
-                "Env": track_env(mode, environ),
-                "HostConfig": {"NetworkMode": "host", "StopTimeout": 3},
-            }
-            code, raw = self._request(
-                "POST",
-                f"{API}/containers/create?name={quote(self.name)}",
-                body,
-            )
+            code, raw = self._create(mode, environ, sound=True)
+            if _sound_rejected(code, raw):
+                code, raw = self._create(mode, environ, sound=False)
             if code == 404:
                 return {
                     "running": False,
@@ -103,6 +96,19 @@ class DockerCtl:
         if code in (204, 304, 404):
             return {"running": False, "mode": "", "detail": "stopped"}
         return {"running": False, "mode": "", "detail": _text(raw)}
+
+    def _create(self, mode, environ, sound):
+        host = {"NetworkMode": "host", "StopTimeout": 3}
+        if sound:
+            host["Devices"] = [
+                {
+                    "PathOnHost": "/dev/snd",
+                    "PathInContainer": "/dev/snd",
+                    "CgroupPermissions": "rwm",
+                }
+            ]
+        body = {"Image": self.image, "Env": track_env(mode, environ), "HostConfig": host}
+        return self._request("POST", f"{API}/containers/create?name={quote(self.name)}", body)
 
     def _remove(self):
         name = quote(self.name)
@@ -142,6 +148,14 @@ def _text(raw):
         if message:
             return str(message)
     return text[:240] or "docker request failed"
+
+
+def _sound_rejected(code, raw):
+    """True when Docker refused the speaker device and a retry without it can work."""
+    if code in (200, 201, 404):
+        return False
+    text = raw.lower()
+    return b"snd" in text or b"device" in text
 
 
 def _socket_reason(exc):

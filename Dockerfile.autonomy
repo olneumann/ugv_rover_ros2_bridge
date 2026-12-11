@@ -9,6 +9,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         python3-opencv \
         python3-numpy \
+        mpg123 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY src/ugv_rover_autonomy/ugv_rover_autonomy /opt/ugv_rover_autonomy/ugv_rover_autonomy

@@ -79,6 +79,27 @@ def test_one_person_is_kept_after_the_period():
     assert again["locked"] == first["locked"]
 
 
+def test_finding_a_person_plays_once():
+    follow, _cfg = _follower()
+    first = follow.step([_box(2.0, 320)], 640, 480, 0.0)
+    second = follow.step([_box(2.0, 320)], 640, 480, 0.2)
+    assert first["sound"] == "person_detected"
+    assert second["sound"] is None
+
+
+def test_losing_the_followed_person_plays_once():
+    follow, _cfg = _follower(lost_sec=0.6)
+    follow.step([_box(2.0, 320)], 640, 480, 0.0)
+    gone = follow.step([], 640, 480, 0.2)
+    still = follow.step([], 640, 480, 0.4)
+    assert gone["state"] == "search"
+    assert gone["sound"] == "person_lost"
+    assert still["sound"] is None
+    back = follow.step([_box(2.0, 320)], 640, 480, 1.2)
+    assert back["state"] == "follow"
+    assert back["sound"] == "person_detected"
+
+
 def test_a_lost_person_is_held_briefly_then_dropped():
     follow, _cfg = _follower(lost_sec=0.6)
     first = follow.step([_box(2.0, 320)], 640, 480, 0.0)
@@ -104,15 +125,20 @@ def test_someone_running_in_turns_the_rover_around_and_flashes():
         distance -= 0.3
         now += 0.2
     assert triggered is not None
+    assert triggered["sound"] == "person_running"
     assert triggered["linear_x"] == 0.0
     assert triggered["angular_z"] == cfg.evade_yaw
     assert triggered["lights"] in (0, 255)
     turned = 0.0
     result = triggered
+    continued = None
     while result["state"] == "evade" and turned < 10.0:
         now += 0.5
         turned += 0.5
         result = follow.step([_box(1.2, 320)], 640, 480, now)
+        if continued is None:
+            continued = result
+    assert continued["sound"] is None
     assert result["state"] == "idle"
     assert result["lights"] == 0
     assert result["linear_x"] == 0.0
