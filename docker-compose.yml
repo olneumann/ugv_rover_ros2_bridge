@@ -27,12 +27,14 @@ services:
 
   camera:
     profiles: ["camera"]
-    image: ros:jazzy-ros-base
+    build:
+      context: .
+      dockerfile: Dockerfile.camera
+    image: ugv_rover_camera:jazzy
     container_name: ugv_rover_camera
     network_mode: host
     init: true
-    # scripts/up.sh writes config/camera-devices.yml with every /dev/videoN.
-    # video0 on a Pi is often not the USB camera, so the node tries each one.
+    # scripts/up.sh maps the camera onto /dev/video0. OpenCV opens that device.
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
       ROS_AUTOMATIC_DISCOVERY_RANGE: ${ROS_AUTOMATIC_DISCOVERY_RANGE:-SUBNET}

@@ -1,0 +1,11 @@
+FROM ros:jazzy-ros-base
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1
+
+# OpenCV reads the USB camera and draws the overlay, the same way ugv_rpi cv_ctrl does.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        python3-opencv \
+        python3-numpy \
+    && rm -rf /var/lib/apt/lists/*

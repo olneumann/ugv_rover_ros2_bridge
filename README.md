@@ -123,7 +123,7 @@ bash scripts/ros2.sh topic pub --once /joint_goals sensor_msgs/msg/JointState \
 bash scripts/ros2.sh topic echo /joint_states
 ```
 
-The camera container serves the camera's own MJPEG on this Pi at `http://<rover-ip>:8080/`. Join the rover access point and open that page. `scripts/up.sh` prints the URL from the access-point address. The default request is 640×480 at 10 Hz. The JPEG stays on the rover. `publish_image: true` in `src/ugv_rover_camera/config/camera.yaml` also publishes `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`, `frame_id` `camera_optical_frame`). The camera log prints the page URL once a frame arrives. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
+The camera container serves the picture on this Pi at `http://<rover-ip>:8080/`. Join the rover access point and open that page. OpenCV reads the camera and paints an overlay on it, the same way `ugv_rpi` `cv_ctrl` does, so face and object boxes can be drawn there later. `scripts/up.sh` prints the URL from the access-point address. The default request is 640×480 at 10 Hz. The JPEG stays on the rover. `publish_image: true` in `src/ugv_rover_camera/config/camera.yaml` also publishes `/camera/image_raw/compressed` (`sensor_msgs/CompressedImage`, `format` `jpeg`, `frame_id` `camera_optical_frame`). The camera log prints the page URL once a frame arrives. `bash scripts/logs.sh` follows the bridge and, when that container is running, the camera.
 
 ```bash
 UGV_CAMERA_DEVICE=/dev/video0 bash scripts/up.sh

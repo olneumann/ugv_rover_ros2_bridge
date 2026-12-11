@@ -1,9 +1,8 @@
-"""Serve JPEG frames from the rover camera on this Pi.
+"""Serve the rover camera on this Pi, with the ugv_rpi overlay.
 
-The camera is a V4L2 device. Frames stay off the ESP UART. The bridge container
-keeps that port. This node runs beside it and serves the picture at
-http://<rover-ip>:8080/ on the access point. publish_image also puts the JPEG
-on the ROS graph.
+OpenCV reads the camera, the same way cv_ctrl does. An empty overlay sits on
+top of the picture so face and object boxes can be drawn there later. The page
+is http://<rover-ip>:8080/ on the access point.
 """
 
 import threading
@@ -14,12 +13,9 @@ from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 
-from ugv_rover_camera.capture import (
-    FrameSlot,
-    camera_candidates,
-    capture_rate,
-    open_capture,
-)
+from ugv_rover_camera.capture import FrameSlot, capture_rate
+from ugv_rover_camera.opencv_cam import encode_jpeg, open_opencv_camera
+from ugv_rover_camera.overlay import Overlay, composite
 from ugv_rover_camera.page import CameraPage
 
 IMAGE_QOS = QoSProfile(
@@ -42,6 +38,7 @@ class UgvCamera(Node):
         self._running = True
         self._announced = False
         self._cap = None
+        self._overlay = Overlay()
         self._frames = FrameSlot()
         self._page = None
         self._pub = None
@@ -61,7 +58,7 @@ class UgvCamera(Node):
             self.get_logger().info(f"fps {asked} clamped to {self._rate:.0f}")
         self.get_logger().info(
             f"opening {self._device} as {self._width}x{self._height} "
-            f"MJPEG at {self._rate:.0f} Hz"
+            f"with OpenCV at {self._rate:.0f} Hz"
         )
 
     def _declare(self):
@@ -79,9 +76,10 @@ class UgvCamera(Node):
     def _capture_loop(self):
         while self._running:
             if self._cap is None:
-                self._cap = self._open_any()
+                self._cap, reason = open_opencv_camera(
+                    self._device, self._width, self._height, self._rate
+                )
                 if self._cap is None:
-                    reason = open_capture.last_error or f"{self._device} is not open"
                     if self._page is not None:
                         self._page.set_note(reason)
                     self.get_logger().warning(
@@ -96,7 +94,8 @@ class UgvCamera(Node):
                 )
             started = time.monotonic()
             try:
-                payload = self._cap.read(self._period)
+                frame = self._cap.read()
+                payload = None if frame is None else encode_jpeg(composite(frame, self._overlay.get()))
             except Exception as exc:
                 self.get_logger().warning(
                     f"camera read failed: {exc}",
@@ -135,33 +134,13 @@ class UgvCamera(Node):
             if remaining > 0.0:
                 self._sleep(remaining)
 
-    def _open_any(self):
-        """A capture node that accepts JPEG. Codec nodes such as /dev/video37 are skipped."""
-        candidates = camera_candidates(preferred=self._device)
-        jpeg = [
-            info
-            for info in candidates
-            if any(name in (info.get("formats") or []) for name in ("MJPG", "JPEG"))
-        ]
-        errors = []
-        for info in jpeg or candidates:
-            cap = open_capture(info["path"], self._width, self._height, self._rate)
-            if cap is not None:
-                if info["path"] != self._device:
-                    self.get_logger().info(f"camera using {info['path']} ({info['card']})")
-                self._device = info["path"]
-                return cap
-            errors.append(f"{info['path']} ({info['card']}): {open_capture.last_error}")
-        if errors:
-            open_capture.last_error = "; ".join(errors)
-        elif candidates:
-            shown = ", ".join(
-                f"{info['path']} ({info['card']})" for info in candidates
-            )
-            open_capture.last_error = f"no JPEG camera among {shown}"
-        else:
-            open_capture.last_error = "no V4L2 camera"
-        return None
+    def set_overlay(self, image):
+        """Replace the boxes drawn on the picture. None clears them.
+
+        Face and object recognition can pass a BGR image of the same size,
+        with zeros where the camera should stay visible, as cv_ctrl does.
+        """
+        self._overlay.set(image)
 
     def _publish(self):
         if self._pub is None:

@@ -57,6 +57,23 @@ def test_codec_nodes_are_not_cameras():
     assert not node_can_capture(0x00800000, 0)
 
 
+def test_opencv_source_order_starts_with_the_camera_then_index_zero():
+    from ugv_rover_camera.opencv_cam import order_sources
+
+    assert order_sources("/dev/video0", ["/dev/video0", "/dev/video2"]) == [
+        "/dev/video0",
+        0,
+        "/dev/video2",
+    ]
+
+
+def test_overlay_add_saturates():
+    from ugv_rover_camera.overlay import saturate_add
+
+    assert saturate_add(10, 20) == 30
+    assert saturate_add(200, 100) == 255
+
+
 def test_jpeg_usb_camera_is_chosen_first():
     ranked = rank_cameras(
         [
