@@ -20,11 +20,29 @@ PAGE = """<!DOCTYPE html>
 <style>
   html, body { margin: 0; height: 100%; background: #111; color: #ddd;
     font-family: sans-serif; }
-  img { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  img { display: block; width: 100%; height: calc(100% - 2.5rem); object-fit: contain; background: #000; }
+  p { margin: 0; padding: 0.4rem 0.8rem; }
 </style>
 </head>
 <body>
-<img src="/stream.mjpeg" alt="waiting for the camera">
+<img id="view" alt="waiting for the camera">
+<p id="note"></p>
+<script>
+const view = document.getElementById("view");
+const note = document.getElementById("note");
+async function tick() {
+  try {
+    const status = await fetch("/status", {cache: "no-store"});
+    note.textContent = await status.text();
+  } catch (err) {
+    note.textContent = "camera page lost";
+  }
+  view.src = "/frame.jpg?t=" + Date.now();
+}
+view.addEventListener("load", () => setTimeout(tick, 100));
+view.addEventListener("error", () => setTimeout(tick, 400));
+tick();
+</script>
 </body>
 </html>
 """
@@ -128,6 +146,9 @@ class CameraHandler(BaseHTTPRequestHandler):
             body = PAGE.encode("utf-8")
             self._send(200, "text/html; charset=utf-8", body)
             return
+        if path == "/status":
+            self._send(200, "text/plain; charset=utf-8", self.server.note.encode("utf-8"))
+            return
         if path == "/frame.jpg":
             _seq, payload = self.server.hub.latest()
             if not payload:
@@ -185,6 +206,7 @@ class CameraServer(ThreadingHTTPServer):
 
     def __init__(self, address, hub):
         self.hub = hub
+        self.note = ""
         self.running = True
         super().__init__(address, CameraHandler)
 
@@ -199,10 +221,18 @@ class CameraPage:
         self._httpd = None
         self._thread = None
         self._url = ""
+        self._note = ""
 
     @property
     def url(self):
         return self._url
+
+    def set_note(self, text):
+        """One line the page shows while the picture is missing."""
+        self._note = str(text or "")
+        httpd = self._httpd
+        if httpd is not None:
+            httpd.note = self._note
 
     def store(self, payload):
         self._hub.store(payload)
@@ -227,6 +257,7 @@ class CameraPage:
     def _serve(self, on_ready):
         try:
             self._httpd = CameraServer((self._host, self._port), self._hub)
+            self._httpd.note = self._note
         except OSError as exc:
             if on_ready is not None:
                 on_ready(f"camera page cannot bind {self._host}:{self._port}: {exc}")

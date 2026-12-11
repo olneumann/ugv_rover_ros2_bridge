@@ -14,7 +14,7 @@ from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage
 
-from ugv_rover_camera.capture import FrameSlot, capture_rate, open_capture
+from ugv_rover_camera.capture import FrameSlot, capture_rate, list_video_devices, open_capture
 from ugv_rover_camera.page import CameraPage
 
 IMAGE_QOS = QoSProfile(
@@ -74,10 +74,13 @@ class UgvCamera(Node):
     def _capture_loop(self):
         while self._running:
             if self._cap is None:
-                self._cap = open_capture(self._device, self._width, self._height, self._rate)
+                self._cap = self._open_any()
                 if self._cap is None:
+                    reason = open_capture.last_error or f"{self._device} is not open"
+                    if self._page is not None:
+                        self._page.set_note(reason)
                     self.get_logger().warning(
-                        f"{self._device} is not open. Retrying.",
+                        f"{reason}. Retrying.",
                         throttle_duration_sec=10.0,
                     )
                     self._sleep(2.0)
@@ -107,6 +110,7 @@ class UgvCamera(Node):
                 self._frames.store(payload)
                 if self._page is not None:
                     self._page.store(payload)
+                    self._page.set_note("")
                 if not self._publish_image:
                     if not self._announced:
                         self._announced = True
@@ -125,6 +129,24 @@ class UgvCamera(Node):
             remaining = self._period - (time.monotonic() - started)
             if remaining > 0.0:
                 self._sleep(remaining)
+
+    def _open_any(self):
+        """The configured device, then any other ``/dev/videoN`` that accepts MJPEG."""
+        devices = [self._device]
+        for device in list_video_devices():
+            if device not in devices:
+                devices.append(device)
+        last = ""
+        for device in devices:
+            cap = open_capture(device, self._width, self._height, self._rate)
+            if cap is not None:
+                if device != self._device:
+                    self.get_logger().info(f"camera using {device}")
+                    self._device = device
+                return cap
+            last = open_capture.last_error or f"{device}: open failed"
+        open_capture.last_error = last
+        return None
 
     def _publish(self):
         if self._pub is None:

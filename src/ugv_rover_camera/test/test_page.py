@@ -42,6 +42,10 @@ def test_page_serves_the_latest_jpeg():
             break
         time.sleep(0.02)
     assert page.url.startswith("http://127.0.0.1:")
+    page.set_note("camera closed")
+    with urllib.request.urlopen(page.url + "status", timeout=2) as response:
+        assert response.status == 200
+        assert response.read() == b"camera closed"
     page.store(b"\xff\xd8frame")
     with urllib.request.urlopen(page.url + "frame.jpg", timeout=2) as response:
         assert response.status == 200

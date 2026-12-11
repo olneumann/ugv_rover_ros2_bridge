@@ -1,8 +1,13 @@
+import os
+import tempfile
+
 from ugv_rover_camera.capture import (
     BUFFER_BYTES,
     VIDIOC_QUERYCAP,
     FrameSlot,
+    _size_order,
     capture_rate,
+    list_video_devices,
     open_capture,
 )
 
@@ -31,3 +36,20 @@ def test_slot_hands_each_frame_out_once():
 
 def test_missing_device_does_not_open():
     assert open_capture("/dev/does-not-exist-ugv", 640, 480, 10.0) is None
+    assert "does-not-exist-ugv" in open_capture.last_error
+
+
+def test_size_order_starts_with_the_request_and_skips_duplicates():
+    assert _size_order(640, 480)[0] == (640, 480)
+    assert _size_order(640, 480).count((640, 480)) == 1
+    assert (320, 240) in _size_order(1920, 1080)
+
+
+def test_video_device_list_is_numeric():
+    with tempfile.TemporaryDirectory() as root:
+        for name in ("video10", "video2", "video", "videoX", "ttyUSB0"):
+            open(os.path.join(root, name), "w").close()
+        assert list_video_devices(root) == [
+            os.path.join(root, "video2"),
+            os.path.join(root, "video10"),
+        ]

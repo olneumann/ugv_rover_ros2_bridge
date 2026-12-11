@@ -134,8 +134,21 @@ class _StreamParm(ctypes.Structure):
     _fields_ = [("type", ctypes.c_uint32), ("parm", _Union)]
 
 
+class _FmtDesc(ctypes.Structure):
+    _fields_ = [
+        ("index", ctypes.c_uint32),
+        ("type", ctypes.c_uint32),
+        ("flags", ctypes.c_uint32),
+        ("description", ctypes.c_uint8 * 32),
+        ("pixelformat", ctypes.c_uint32),
+        ("mbus_code", ctypes.c_uint32),
+        ("reserved", ctypes.c_uint32 * 3),
+    ]
+
+
 BUFFER_BYTES = ctypes.sizeof(_V4l2Buffer)
 VIDIOC_QUERYCAP = _ior(0, 104)
+VIDIOC_ENUM_FMT = _iowr(2, ctypes.sizeof(_FmtDesc))
 VIDIOC_S_FMT = _iowr(5, ctypes.sizeof(_Format))
 VIDIOC_REQBUFS = _iowr(8, ctypes.sizeof(_RequestBuffers))
 VIDIOC_QUERYBUF = _iowr(9, BUFFER_BYTES)
@@ -181,6 +194,63 @@ def capture_rate(fps):
     return rate
 
 
+def _fourcc(value):
+    raw = int(value).to_bytes(4, "little")
+    return "".join(chr(byte) if 32 <= byte < 127 else "?" for byte in raw)
+
+
+def _format_names(fd):
+    """Pixel formats this capture node advertises. Empty when enum is refused."""
+    names = []
+    for index in range(32):
+        desc = _FmtDesc()
+        desc.index = index
+        desc.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
+        try:
+            fcntl.ioctl(fd, VIDIOC_ENUM_FMT, desc)
+        except OSError:
+            break
+        names.append(_fourcc(desc.pixelformat))
+    return names
+
+
+def _size_order(width, height):
+    """Requested size first, then the sizes a UVC camera usually accepts."""
+    ordered = []
+    seen = set()
+    for size in (
+        (int(width), int(height)),
+        (640, 480),
+        (320, 240),
+        (800, 600),
+        (1280, 720),
+        (1920, 1080),
+    ):
+        if size[0] < 1 or size[1] < 1 or size in seen:
+            continue
+        seen.add(size)
+        ordered.append(size)
+    return ordered
+
+
+def list_video_devices(dev_dir="/dev"):
+    """``/dev/videoN`` paths, numeric order."""
+    found = []
+    try:
+        names = os.listdir(dev_dir)
+    except OSError:
+        return found
+    for name in names:
+        if not name.startswith("video"):
+            continue
+        suffix = name[5:]
+        if not suffix.isdigit():
+            continue
+        found.append(os.path.join(dev_dir, name))
+    found.sort(key=lambda path: int(os.path.basename(path)[5:]))
+    return found
+
+
 class MjpegCapture:
     """Memory-mapped V4L2 capture that yields the camera's own JPEG."""
 
@@ -191,14 +261,18 @@ class MjpegCapture:
         self._type = ctypes.c_int(V4L2_BUF_TYPE_VIDEO_CAPTURE)
         self.width = int(width)
         self.height = int(height)
-        self._fd = os.open(device, os.O_RDWR | os.O_NONBLOCK)
-        try:
-            self._configure(int(width), int(height), capture_rate(fps))
-        except OSError:
-            self.release()
-            raise
+        last = None
+        for flags in (os.O_RDWR | os.O_NONBLOCK, os.O_RDWR):
+            try:
+                self._fd = os.open(device, flags)
+                self._configure(int(width), int(height), capture_rate(fps))
+                return
+            except OSError as exc:
+                last = exc
+                self.release()
+        raise last
 
-    def _configure(self, width, height, fps):
+    def _set_format(self, width, height):
         fmt = _Format()
         fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
         fmt.fmt.pix.width = width
@@ -210,6 +284,21 @@ class MjpegCapture:
             raise OSError("camera did not accept MJPEG")
         self.width = int(fmt.fmt.pix.width)
         self.height = int(fmt.fmt.pix.height)
+
+    def _configure(self, width, height, fps):
+        formats = _format_names(self._fd)
+        last = "camera did not accept MJPEG"
+        chosen = False
+        for w, h in _size_order(width, height):
+            try:
+                self._set_format(w, h)
+                chosen = True
+                break
+            except OSError as exc:
+                last = str(exc)
+        if not chosen:
+            shown = ", ".join(formats) if formats else "unreadable"
+            raise OSError(f"{last} (formats: {shown})")
         parm = _StreamParm()
         parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE
         parm.parm.capture.timeperframe.numerator = 1
@@ -287,7 +376,14 @@ class MjpegCapture:
 
 
 def open_capture(device, width, height, fps):
+    """An open capture, or None. ``last_error`` says why the last call failed."""
     try:
-        return MjpegCapture(device, width, height, fps)
-    except OSError:
+        cap = MjpegCapture(device, width, height, fps)
+    except OSError as exc:
+        open_capture.last_error = f"{device}: {exc}"
         return None
+    open_capture.last_error = ""
+    return cap
+
+
+open_capture.last_error = ""

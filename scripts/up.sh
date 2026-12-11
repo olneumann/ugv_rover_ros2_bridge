@@ -92,22 +92,50 @@ fi
 
 export UGV_SERIAL_PORT
 
+write_camera_devices() {
+  # One container path per real video node. Symlinks to the same node are skipped.
+  local file="config/camera-devices.yml" real base
+  local -A seen=()
+  local count=0
+  {
+    echo "services:"
+    echo "  camera:"
+    echo "    devices:"
+    shopt -s nullglob
+    for dev in /dev/video*; do
+      real="$(readlink -f "$dev")"
+      [[ -c "$real" ]] || continue
+      if [[ -n "${seen[$real]:-}" ]]; then
+        continue
+      fi
+      seen[$real]=1
+      base="$(basename "$real")"
+      printf '      - %s:/dev/%s\n' "$real" "$base"
+      count=$((count + 1))
+    done
+    shopt -u nullglob
+  } > "$file"
+  [[ "$count" -gt 0 ]]
+}
+
 pick_camera() {
   local port="${UGV_CAMERA_DEVICE:-}"
-  if [[ -z "${port}" ]]; then
-    if [[ -e /dev/video0 ]]; then
-      port=/dev/video0
-    else
+  if [[ -n "${port}" ]]; then
+    if [[ -L "${port}" ]]; then
+      port="$(readlink -f "${port}")"
+    fi
+    if [[ ! -e "${port}" ]]; then
+      echo "UGV_CAMERA_DEVICE ${port} is missing."
       return 1
     fi
+    UGV_CAMERA_DEVICE="${port}"
   fi
-  if [[ -L "${port}" ]]; then
-    port="$(readlink -f "${port}")"
-  fi
-  if [[ ! -e "${port}" ]]; then
+  if ! write_camera_devices; then
     return 1
   fi
-  UGV_CAMERA_DEVICE="${port}"
+  if [[ -z "${UGV_CAMERA_DEVICE:-}" ]]; then
+    UGV_CAMERA_DEVICE="$(awk '/^      - /{print $2; exit}' config/camera-devices.yml | cut -d: -f2)"
+  fi
 }
 
 camera_profile=()
@@ -116,7 +144,8 @@ if [[ "${UGV_CAMERA_ENABLE:-true}" == "false" || "${UGV_CAMERA_ENABLE:-true}" ==
 elif pick_camera; then
   export UGV_CAMERA_DEVICE
   camera_profile=(--profile camera)
-  echo "Camera: ${UGV_CAMERA_DEVICE} -> /dev/video0 in the camera container"
+  echo "Camera devices:"
+  awk '/^      - /{print "  " $2}' config/camera-devices.yml
 else
   echo "No V4L2 camera found. The image topic stays off until a device is present."
   echo "Set UGV_CAMERA_DEVICE to the capture node, for example /dev/video0."
@@ -158,7 +187,7 @@ docker compose "${bridge_args[@]}" bridge
 if [[ ${#camera_profile[@]} -gt 0 ]]; then
   # The camera node is mounted into ros:jazzy-ros-base. It does not apt-install
   # or build an image, so a full disk can still start it.
-  if ! docker compose --profile camera up -d --no-build --force-recreate camera; then
+  if ! docker compose -f docker-compose.yml -f config/camera-devices.yml --profile camera up -d --no-build --force-recreate camera; then
     echo "Camera container failed to start. The bridge is still up."
   else
     page_iface="wlan0"
